@@ -98,6 +98,21 @@ All read actions need `research.read` and are `GET`.
 
 `limit` is at most 200 and defaults to 50.
 
+### LYRA — the portal's own agent
+
+In ATLAS IntelligenceOS the portal is represented by **LYRA** ("Literature & Your Research Assistant", role
+"Research Guide · Research Publication", colour `#be123c`). The manifest carries an `agent` block
+`{ name, meaning, role, color, avatarUrl }` (avatar: `public/agents/lyra.svg`, copied byte-for-byte from IntelligenceOS;
+the admin **IntelligenceOS keys** page shows it in its header). Four read actions, behind `research.read`, `GET`, each within the
+acting user's normal visibility:
+
+| id | path | What it answers |
+|---|---|---|
+| `ask_lyra` | `/lyra/ask?question` | A plain-language question (≤ 2000 characters). The portal has **no AI model**, so LYRA answers deterministically: it routes the question to the read actions above (run as the acting user, same `allow` rules) or to its brain, and composes the answer from their numbers only. Returns `{ agent, persona, answer, mode: "deterministic", note, topics, sources, notAvailableToYou?, data, greeting, localTime, timeZone, asOf, scope, waiting_for_confirmation: [] }`. Never writes. Uses `X-IntelligenceOS-Timezone` for the greeting (IST otherwise); the question is not echoed or logged. |
+| `lyra_brain` | `/lyra/brain` | Counts only: `submissions` (by status / school), `workflow` (waiting for a reviewer, desk review, overdue reviews, awaiting decision, final approvals, accepted not scheduled, waiting > 7 days), `revisions`, `publications`, `volumes`, `achievements` (admins), `myWork` (own papers as author, own reviews), `observations[]` `{ id, severity, area, count, title, question, fix }`, plus `builtAt`, `stale` (> 26 h), `building`, `gaps[]`, `scope`. Administrators / the key: `scope: "organisation"`; anyone else: `"personal"` (own papers, own review assignments, papers they edit or approve — an author never gets reviewer-side numbers). Cached in memory per person, rebuilt at most every 5 minutes. |
+| `lyra_memory` | `/lyra/memory?refresh` | Read-only scan of the portal's own `research_*` tables (the database is shared, other tables are never read): rows, newest / oldest, columns with `kind` (`value`, `personal`, `text`, `secret`, `id`, `time`, `other`), fill rate and top values of vocabulary columns only, declared + likely links, purpose; `orgRules` (the portal's fixed vocabulary); `status { builtAt, building, version, collections, gaps, state }`; `gaps[] { table, error }`. Redaction follows IntelligenceOS Part B1 + Amendments 1 and 2 plus portal extras: reviewer / user references and free text (comments, confidential notes, titles …) are probed with `IS NOT NULL` only; secrets, file names and storage keys are never read; session / token / key / pending-registration tables are counted, not sampled. 5 s statement timeout, 2 min budget with resume, single-flight (per process + MySQL `GET_LOCK`). **Stored in memory** (no settings table exists; no table or migration added): built in the background on first use, refreshed after 24 h, `refresh=1` (administrators / the key, at most every 5 minutes). Non-admins get `scope: "structure"` (no counts, fill rates, values or dates). |
+| `lyra_activity` | `/lyra/activity?since&limit` | AGENT_ACTIVITY C4: `{ persona, status { state, workingNow, waitingConfirmations, lastActivityAt }, today { asks, proposals, actions, missions, failures }, recent[] }`, newest first (`limit` ≤ 100, default 30). Derived — no new table — from `research_agent_api_log` (polling of `manifest` / `lyra_activity` excluded), the agent writes in `research_paper_activity`, and an in-process ring of brain rebuilds / memory scans. Titles are fixed phrases with the asker's role ("an administrator"), never names, emails or questions. Administrators / the key see everything; others only their own requests. `waitingConfirmations` is always 0 (the portal has no propose → confirm flow). |
+
 Write actions need `research.write` and are `POST`:
 
 | id | path | permission |
@@ -131,7 +146,9 @@ Each record includes the agent name, run id and, when acting as a person, `onBeh
 - `lib/agentApi/actions.mjs`: the submission actions, the write actions, parameter validation and routing.
 - `lib/agentApi/readActions.mjs`: the other read-only actions.
 - `lib/agentApi/common.mjs`: shared helpers.
-- `lib/agentApi/handler.mjs`: authentication, rate limit, acting user, manifest, routing and logging. It does not depend on the framework.
+- `lib/agentApi/handler.mjs`: authentication, rate limit, acting user, manifest (with the LYRA `agent` block), routing and logging. It passes `X-IntelligenceOS-Timezone` to actions. It does not depend on the framework.
+- `lib/agentApi/lyra/`: LYRA — `persona.mjs`, `actions.mjs` (the four actions), `brain.mjs`, `memory.mjs`, `activity.mjs`, `ask.mjs`, `redact.mjs` (column classification, value filter, title scrubber), `etiquette.mjs` (greeting, Indian formats).
+- `components/agents/LyraAvatar.jsx`, `public/agents/lyra.svg`: the LYRA avatar.
 - `app/agent-api/[[...path]]/route.js`: the Next route. It passes `PROGRAM_CHAIR_EMAILS`.
 - `app/api/admin/agent-keys/*`, `app/(app)/intelligence-keys`, `components/manage/AgentKeysAdmin.jsx`: the admin page and its API.
 - `database/migrations/010_agent_api.mjs`: creates the tables `research_agent_api_keys` and `research_agent_api_log`.
@@ -143,6 +160,8 @@ The suites below are run with `npm run`:
 
 - `npm run test:agent-api` runs 74 checks against a throwaway database on a local MySQL or MariaDB server.
 - `npm run test:agent-api-roles` runs 90 checks against a throwaway database. Every role asks as itself: administrator, Program Chair, editor, peer and desk reviewer, SPOC, student, AIDC author and a multi-role faculty member. The suite also checks that no response leaks author identity, confidential text, file names or user ids.
+- `npm run test:agent-api-lyra` runs 68 checks against a throwaway database: LYRA manifest gating, brain / memory / activity / ask per role, memory redaction on the real schema, budget + resume, the scan lock, and no leaks in any LYRA answer.
+- `npm run test:lyra-logic` runs 120 offline checks (no database): redaction rules, value filter, status derivation, greeting bands, routing, observations, caches, manifest gating, avatar.
 - `npm run test:agent-api-http -- http://localhost:3001` runs 26 checks against a running app.
 
 ## Deploying
