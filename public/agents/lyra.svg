@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="LYRA">
+<defs><radialGradient id="bg-lyra" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#fb7185"/><stop offset="1" stop-color="#be123c"/></radialGradient><clipPath id="c-lyra"><circle cx="64" cy="64" r="62"/></clipPath></defs>
+<circle cx="64" cy="64" r="62" fill="url(#bg-lyra)"/>
+<g clip-path="url(#c-lyra)">
+<path d="M22 128c2-22 18-34 42-34s40 12 42 34z" fill="#881337"/>
+<rect x="57" y="82" width="14" height="14" rx="5" fill="#b9805c"/>
+<ellipse cx="64" cy="64" rx="21" ry="24" fill="#b9805c"/>
+<ellipse cx="43" cy="66" rx="3.5" ry="5" fill="#b9805c"/><ellipse cx="85" cy="66" rx="3.5" ry="5" fill="#b9805c"/>
+<circle cx="64" cy="26" r="10" fill="#111827"/>
+<path d="M42 62c-2-20 9-31 22-31s24 11 22 31c-3-10-12-16-22-16s-19 6-22 16z" fill="#111827"/>
+<path d="M54 26h20" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round"/>
+<circle cx="56" cy="64" r="2.6" fill="#1f2937"/><circle cx="72" cy="64" r="2.6" fill="#1f2937"/>
+<path d="M52 57q4-3 8 0M68 57q4-3 8 0" stroke="#111827" stroke-width="2" fill="none" stroke-linecap="round"/>
+<g fill="none" stroke="#1f2937" stroke-width="2"><circle cx="56" cy="64" r="7"/><circle cx="72" cy="64" r="7"/><path d="M63 64h2"/></g>
+<path d="M58 77q6 5 12 0" stroke="#7f1d1d" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+<circle cx="50" cy="73" r="3" fill="#f87171" opacity=".25"/><circle cx="78" cy="73" r="3" fill="#f87171" opacity=".25"/>
+<path d="M76 104l12-3 12 3v18l-12-3-12 3z" fill="#fff7ed" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/><path d="M88 101v18" stroke="#0f172a" stroke-width="1.5"/>
+<path d="M79 109l6-1.5M79 113l6-1.5M91 108l6 1.5M91 112l6 1.5" stroke="#be123c" stroke-width="1.4" stroke-linecap="round"/>
+</g></svg>

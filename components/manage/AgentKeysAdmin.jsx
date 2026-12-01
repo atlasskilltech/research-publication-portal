@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import PageHeader from "@/components/layout/PageHeader";
+import LyraAvatar from "@/components/agents/LyraAvatar";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
@@ -118,9 +119,10 @@ export default function AgentKeysAdmin({ apiUrl }) {
   return (
     <div>
       <PageHeader
-        eyebrow="Administration"
+        eyebrow="Administration · LYRA, Research Guide"
         title="IntelligenceOS keys"
-        subtitle="API keys that let ATLAS IntelligenceOS agents read portal data and, if allowed, add notes or change status. Each key is shown only once."
+        subtitle="API keys that let ATLAS IntelligenceOS — and LYRA (Literature & Your Research Assistant), this portal's agent — read portal data and, if allowed, add notes or change status. Each key is shown only once."
+        icon={<LyraAvatar size={56} />}
         action={<Button onClick={openCreate} disabled={loading}>Create key</Button>}
       />
 

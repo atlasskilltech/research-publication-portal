@@ -222,7 +222,7 @@ try {
   // ---- Manifests ---------------------------------------------------------------------------
   section("Per-user manifest:");
   r = await as(U.admin, "GET", "/manifest", { key: rw.key });
-  check("admin + rw key: all 17 actions, user block", r.status === 200 && r.body.actions.length === 17 && r.body.user.email === U.admin.email);
+  check("admin + rw key: all 21 actions (17 + the 4 LYRA actions), user block", r.status === 200 && r.body.actions.length === 21 && r.body.user.email === U.admin.email);
   r = await as(U.student, "GET", "/manifest", { key: rw.key });
   const stu = ids(r);
   check("student: no people / AIDC stats / approvals / writes", !stu.includes("list_users") && !stu.includes("registration_stats") && !stu.includes("list_approvals") && !stu.includes("add_review_note") && !stu.includes("update_submission_status"), stu.join());
