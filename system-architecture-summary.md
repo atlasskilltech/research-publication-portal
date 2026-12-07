@@ -118,3 +118,14 @@ Full detail in the PDF (Security Architecture) and `open-questions-and-assumptio
 ## 8. What is explicitly deferred / to confirm
 
 Google Drive vs object storage for manuscripts; Turnitin manual vs API; exact Admin↔SPOC split of reviewer-assignment authority; revision/resubmission loop detail; withdrawal flow; author-blind (double-blind) vs current single-blind; password-reset & email-verification flows (no reference screens). See `open-questions-and-assumptions.md`.
+
+---
+
+## 9. LYRA — the portal's agent (as built, 2026-12)
+
+LYRA ("Literature & Your Research Assistant", Research Guide) follows the ATLAS Agent Standard v1 (`docs/ATLAS_AGENT_STANDARD.md`; status per item in `docs/AGENT_STANDARD_CONFORMANCE.md`).
+
+- **In the portal:** `/lyra` (sidebar "Ask LYRA", every signed-in person). **Chat** mode is read-only; **Agent** mode prepares changes (add a note to a paper, the allowed status changes) that run only after the person confirms them. Voice follows SVAP v1.0 (Space to talk, Esc to stop, Text / Talk).
+- **Same rules as everywhere else:** LYRA's tools are the IntelligenceOS Agent API read actions run as the signed-in person (`lib/agentApi`), a read-only paged table tool (administrators: every `research_` table; others: only their own rows), a documentation search over these docs, and the action ledger (`research_agent_actions`). Secrets, file names and storage keys are never returned.
+- **Outside the portal:** an MCP server at `/mcp` for Claude Code / Claude Desktop, with personal tokens from `/lyra/connect`; every call acts as the token's owner and changes are only prepared.
+- **Code:** `lib/lyraChat/*` (engine, data tool, ledger, knowledge, memory + usage, MCP, watcher, config), `components/agents/LyraChat.jsx` + `svap.js`, `app/api/lyra/*`, `app/mcp/route.js`; tables from migration `012_lyra_agent`.
