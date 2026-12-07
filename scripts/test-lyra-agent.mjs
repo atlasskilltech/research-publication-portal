@@ -25,6 +25,11 @@ import { hashToken, generateToken, looksLikeToken } from "../lib/lyraChat/mcpTok
 import { resetLyraState } from "../lib/agentApi/lyra/actions.mjs";
 import { runWatcher, alertable, digest, watcherConfig } from "../lib/lyraChat/watcher.mjs";
 import { T } from "../lib/db/tables.mjs";
+import { normalizeSchedule, nextRun, describeSchedule } from "../lib/lyraChat/schedule.mjs";
+import { validateMission, createMission, sweepMissions, runMission, missionEmail, summaryOf, rowToMission } from "../lib/lyraChat/missions.mjs";
+import { loadAgentSettings, saveAgentSettings, resetAgentSettings, normalizePolicy, fullAccessOn } from "../lib/lyraChat/settings.mjs";
+import { bestKind, kindFor, modelChart, chartFromRows, wantsVisual, fitsKind } from "../lib/lyraChat/charts.mjs";
+import { cleanImages, parseAlert, autoRuns, MISSION_CONDUCT } from "../lib/lyraChat/engine.mjs";
 
 let failures = 0, total = 0;
 const check = (label, ok, detail = "") => { total++; console.log(`  ${ok ? "✓" : "✗"} ${label}${detail ? " — " + detail : ""}`); if (!ok) failures++; };
@@ -262,6 +267,150 @@ check("emails only the admin with something to see; both recorded on the ledger"
 const w2 = await runWatcher({ ...deps, env: {}, force: true });
 check("a second pass the same day sends nothing (idempotent)", w2.sent === 0 && w2.skipped === 2 && mails.length === 1);
 check("the watcher never writes portal data", !wDb.log.some((sql) => /UPDATE|DELETE|INSERT INTO `research_(papers|reviews|paper_activity)/.test(sql)));
+
+
+section("Missions — schedule (IST, strictly after now, missed runs skipped):");
+const at = (s) => new Date(s);
+check("daily 09:00 IST from 08:00 IST → today 09:00 IST", nextRun({ every: "daily", hour: 9, minute: 0 }, at("2026-12-07T02:30:00Z")).toISOString() === "2026-12-07T03:30:00.000Z");
+check("daily: exactly at 09:00 IST → tomorrow (strictly after)", nextRun({ every: "daily", hour: 9 }, at("2026-12-07T03:30:00Z")).toISOString() === "2026-12-08T03:30:00.000Z");
+check("hourly at :15", nextRun({ every: "hourly", minute: 15 }, at("2026-12-07T03:20:00Z")).toISOString() === "2026-12-07T03:45:00.000Z");
+// 2026-12-12 is a Saturday.
+check("weekdays skip Saturday and Sunday", nextRun({ every: "weekdays", hour: 9 }, at("2026-12-11T05:00:00Z")).toISOString() === "2026-12-14T03:30:00.000Z");
+check("weekly on Friday", new Date(nextRun({ every: "weekly", hour: 17, weekday: 5 }, at("2026-12-07T00:00:00Z")).getTime() + 330 * 60000).getUTCDay() === 5);
+check("monthly day 1 → next month once past", nextRun({ every: "monthly", day: 1, hour: 9 }, at("2026-12-07T00:00:00Z")).toISOString() === "2027-01-01T03:30:00.000Z");
+check("a missed run is skipped: after 3 days down, the next run is the next slot from NOW", nextRun({ every: "daily", hour: 9 }, at("2026-12-10T10:00:00Z")).toISOString() === "2026-12-11T03:30:00.000Z");
+check("junk schedule → daily 09:00, members clamped", JSON.stringify(normalizeSchedule({ every: "sometimes", hour: 99, minute: -3 })) === JSON.stringify({ every: "daily", minute: 0, hour: 23 }));
+check("described in words", describeSchedule({ every: "weekdays", hour: 9, minute: 0 }) === "Every weekday (Mon–Fri) at 09:00 AM IST");
+
+section("Missions — create / limits / validation:");
+check("an empty prompt is refused", await throwsWith(() => validateMission({ prompt: " " }), /what the mission should/));
+check("a name is derived from the prompt when blank", validateMission({ prompt: "Which reviews are overdue?" }).name === "Which reviews are overdue?");
+check("missions are off for a role with missions = 0", await throwsWith(() => createMission(stubDb([]), STUDENT, policyFor(STUDENT, {}), { prompt: "x" }), /switched off/));
+const fullDb = stubDb([[/COUNT\(\*\) AS n FROM `research_agent_missions`/, { n: 5 }]]);
+check("the role's mission limit is enforced", await throwsWith(() => createMission(fullDb, EDITOR, { missions: 5 }, { prompt: "x" }), /already have 5 missions/));
+let insertedMission = null;
+const mkDb = stubDb([
+  [/COUNT\(\*\) AS n FROM `research_agent_missions`/, { n: 0 }],
+  [/INSERT INTO `research_agent_missions`/, (sql, p) => { insertedMission = p; return { affectedRows: 1 }; }],
+  [/SELECT \* FROM `research_agent_missions` WHERE id = \?/, () => ({ id: insertedMission[0], user_id: insertedMission[1], name: insertedMission[2], prompt: insertedMission[3], schedule: insertedMission[4], deliver_email: insertedMission[5], deliver_inapp: insertedMission[6], only_when_alert: insertedMission[7], enabled: insertedMission[8], next_run_at: insertedMission[9] })],
+]);
+const created = await createMission(mkDb, EDITOR, { missions: 5 }, { name: "Overdue", prompt: "Overdue reviews?", schedule: { every: "daily", hour: 10 }, onlyWhenAlert: true }, { now: at("2026-12-07T02:00:00Z") });
+check("create stores the owner, the schedule and the first run (strictly after now)", insertedMission[1] === EDITOR.id && created.onlyWhenAlert && created.nextRunAt === "2026-12-07T04:30:00.000Z" && created.scheduleText === "Every day at 10:00 AM IST");
+
+section("Missions — sweep: claim lock, read-only run, delivery:");
+const missionRow = (over = {}) => ({ id: "m1", user_id: EDITOR.id, name: "Overdue reviews", prompt: "Which reviews are overdue?", schedule: JSON.stringify({ every: "daily", hour: 9 }), deliver_email: 1, deliver_inapp: 1, only_when_alert: 0, enabled: 1, next_run_at: at("2026-12-07T03:30:00Z"), ...over });
+const sweepDb = (row, claimState, log) => stubDb([
+  [/FROM `research_agent_missions` WHERE enabled = 1 AND next_run_at <= \?/, () => [row]],
+  [/UPDATE `research_agent_missions` SET next_run_at = \? WHERE id = \? AND enabled = 1 AND next_run_at <= \?/, () => { if (claimState.claimed) return { affectedRows: 0 }; claimState.claimed = true; return { affectedRows: 1 }; }],
+  [/SELECT email, status FROM `research_users`/, { email: EDITOR.email, status: "ACTIVE" }],
+  [/UPDATE `research_agent_mission_runs`/, (sql, p) => { log.push({ sql, p }); return { affectedRows: 1 }; }],
+], []);
+const askCalls = [];
+const fakeAsk = (answer) => async (o) => { askCalls.push(o); return { answer, alert: parseAlert(answer).alert }; };
+const mails2 = [];
+const claimState = { claimed: false };
+const runLog = [];
+const sDb = sweepDb(missionRow(), claimState, runLog);
+const deps2 = { db: sDb, ask: async (o) => ({ ...(await fakeAsk("2 reviews are overdue.\nALERT: yes")(o)), answer: parseAlert("2 reviews are overdue.\nALERT: yes").text }), sendEmail: async (m) => { mails2.push(m); return { ok: true }; }, viewerFor: async () => EDITOR, policyFor: (v) => policyFor(v, {}), siteUrl: "https://research.example", now: at("2026-12-07T03:31:00Z") };
+const [sw1, sw2] = await Promise.all([sweepMissions(deps2), sweepMissions(deps2)]);
+check("two sweeps at once: the mission runs exactly once (the second is busy or loses the claim)", (sw1.claimed + sw2.claimed) === 1 && askCalls.length === 1);
+check("the claim moves next_run_at forward from NOW to the next slot", sDb.log.some((q) => /SET next_run_at = \?/.test(q)));
+check("the run is read-only: ask is called with mission: true as the owner", askCalls[0].mission === true && askCalls[0].viewer === EDITOR && askCalls[0].source === "mission");
+check("delivered by email to the owner (and in-app)", mails2.length === 1 && mails2[0].to === EDITOR.email && /needs attention/.test(mails2[0].subject) && runLog.some((r) => r.p[0] === "done" && r.p[2] === 1));
+const claimLost = await sweepMissions({ ...deps2, db: sweepDb(missionRow(), { claimed: true }, []) });
+check("a mission another process claimed is not run", claimLost.claimed === 0);
+const quietLog = [];
+const qMails = [];
+const quiet = await runMission(missionRow({ only_when_alert: 1 }), { ...deps2, db: sweepDb(missionRow(), { claimed: false }, quietLog), ask: async () => ({ answer: "Nothing is overdue.", alert: false }), sendEmail: async (m) => { qMails.push(m); return { ok: true }; } });
+check("a watcher delivers nothing on a quiet run", quiet.status === "quiet" && qMails.length === 0 && !quiet.delivered);
+const offRun = await runMission(missionRow(), { ...deps2, db: sweepDb(missionRow(), { claimed: false }, []), viewerFor: async () => STUDENT, policyFor: (v) => policyFor(v, {}) });
+check("a role whose missions were switched off is skipped, never run", offRun.status === "skipped" && /switched off/.test(offRun.error));
+const em = missionEmail(rowToMission(missionRow()), { answer: "<b>2</b> overdue", alert: true }, "https://r.example/");
+check("mission email escapes HTML and links to the missions panel", /&lt;b&gt;2&lt;\/b&gt;/.test(em.html) && /\/lyra\?panel=missions/.test(em.text));
+check("summary is one bounded line", summaryOf("| a |\n**Two** reviews overdue. " + "x".repeat(500)).length <= 301);
+
+section("Missions — engine mission mode is read-only and reports ALERT:");
+check("ALERT line parsed and stripped", parseAlert("All quiet.\nALERT: no").alert === false && parseAlert("All quiet.\nALERT: no").text === "All quiet." && parseAlert("x\n**ALERT:** yes").alert === true);
+check("no ALERT line → deliver (never silently dropped)", parseAlert("Something.").alert === true);
+const missionTools = [];
+const missionModel = { async chat({ tools, messages }) { missionTools.push(tools.map((t) => t.function.name)); missionTools.sys = messages[0].content; return { content: "Nothing overdue.\nALERT: no" }; } };
+const mRes = await ask({ db: engineDb(), viewer: ADMIN, question: "Any overdue reviews?", mode: "agent", mission: true, env, model: missionModel });
+check("mission: no propose / memory / hand-off tools, even if Agent mode was asked", !missionTools[0].some((n) => n.startsWith("propose_") || n === "remember" || n === "forget" || n === "request_agent_mode") && mRes.mode === "chat");
+check("mission: unattended conduct, no greeting, alert reported", missionTools.sys.includes(MISSION_CONDUCT) && /Do not greet/.test(missionTools.sys) && mRes.alert === false && mRes.answer === "Nothing overdue." && mRes.greeting === null);
+const mLog = engineDb();
+await ask({ db: mLog, viewer: ADMIN, question: "yes", mission: true, env, model: missionModel });
+check("mission: a 'yes' prompt never confirms anything", !mLog.log.some((q) => /SET status = 'RUNNING'/.test(q)));
+check("mission: no daily-question usage is claimed", !mLog.log.some((q) => /research_agent_usage/.test(q)));
+
+section("Access policy — admin-stored, env fallback:");
+const storedPol = { student: { enabled: false, dailyQuestions: 7, actions: true, dataRead: "all", missions: 2 } };
+const eff = parsePolicy({ LYRA_ACCESS_POLICY: JSON.stringify({ student: { dailyQuestions: 99 }, faculty: { dailyQuestions: 11 } }) }, storedPol);
+check("the stored policy wins over LYRA_ACCESS_POLICY", eff.student.enabled === false && eff.student.dailyQuestions === 7 && eff.student.missions === 2);
+check("env stays the fallback for roles not stored", eff.faculty.dailyQuestions === 11);
+check("a stored policy can never give a non-admin every table", eff.student.dataRead === "own");
+check("normalizePolicy fills every role and drops junk", Object.keys(normalizePolicy({ editor: { dailyQuestions: "lots", hacker: 1 } })).length === 7 && normalizePolicy({ editor: { dailyQuestions: "lots" } }).editor.dailyQuestions === 300 && !("hacker" in normalizePolicy({ editor: { hacker: 1 } }).editor));
+const setDb = stubDb([[/FROM `research_agent_settings`/, [{ setting_key: "access_policy", value: JSON.stringify(storedPol) }, { setting_key: "full_access", value: "{\"enabled\":true}" }]]]);
+await loadAgentSettings(setDb, { force: true });
+check("loaded settings reach policyFor() and Full access", policyFor(STUDENT, {}).enabled === false && fullAccessOn() === true);
+await loadAgentSettings({ query: async () => { throw new Error("no table"); } }, { force: true });
+check("an unreadable settings table fails safe: Full access OFF", fullAccessOn() === false);
+resetAgentSettings({});
+check("only an administrator can save settings", await throwsWith(() => saveAgentSettings(stubDb([]), EDITOR, { fullAccess: true }), /Only an administrator/));
+const saveLog = [];
+await saveAgentSettings(stubDb([[/INSERT INTO `research_agent_settings`/, (sql, p) => { saveLog.push(p); return { affectedRows: 1 }; }]]), ADMIN, { fullAccess: true, policy: { faculty: { dailyQuestions: 5, dataRead: "all" } } });
+check("an admin save stores the normalised policy and the switch", saveLog.length === 2 && JSON.parse(saveLog[0][1]).faculty.dataRead === "own" && JSON.parse(saveLog[1][1]).enabled === true);
+resetAgentSettings({});
+
+section("Full access — safe actions auto-run; destructive, voice, MCP and missions always ask:");
+check("safe kind auto-runs in Agent mode with Full access", autoRuns("add_review_note", { fullAccess: true, mode: "agent" }));
+check("off by default", !autoRuns("add_review_note", { mode: "agent" }));
+check("destructive kinds always ask", !autoRuns("update_submission_status", { fullAccess: true, mode: "agent" }));
+check("voice turns always ask", !autoRuns("add_review_note", { fullAccess: true, mode: "agent", voice: true }));
+check("MCP / IntelligenceOS (proposeOnly) and missions always ask", !autoRuns("add_review_note", { fullAccess: true, mode: "agent", proposeOnly: true }) && !autoRuns("add_review_note", { fullAccess: true, mode: "agent", mission: true }));
+const noteModel = { async chat({ messages }) { return messages.at(-1).role === "tool" ? { content: "Done." } : { content: null, tool_calls: [{ id: "n1", function: { name: "propose_add_review_note", arguments: JSON.stringify({ id: "ISDI-2026-0001", note: "check plagiarism report" }) } }] }; } };
+stored = null; db = engineDb();
+const faRes = await ask({ db, viewer: ADMIN, question: "add a note", mode: "agent", env, model: noteModel, fullAccess: true });
+check("Full access: a safe note ran straight away (marked autoRun) and was written", stored?.status === "DONE" && faRes.blocks[0]?.autoRun === true && faRes.blocks[0]?.status === "done" && db.log.some((q) => /research_paper_activity/.test(q)));
+stored = null; db = engineDb();
+const faDestr = await ask({ db, viewer: ADMIN, question: "archive ISDI-2026-0001", mode: "agent", env, model: modelProposing, fullAccess: true });
+check("Full access: a status change still waits for a confirm", stored?.status === "PROPOSED" && faDestr.blocks.some((b) => b.status === "proposed"));
+stored = null; db = engineDb();
+await ask({ db, viewer: ADMIN, question: "add a note", mode: "agent", voice: true, env, model: noteModel, fullAccess: true });
+check("Full access: a voice turn still waits for a spoken yes", stored?.status === "PROPOSED");
+
+section("Charts — LYRA decides whether and which kind:");
+const sh = (labels, values = labels.map((_, i) => i + 1), trend = false) => ({ labels, values, trend, multi: false });
+check("periods over time → line", bestKind(sh(["2026-09", "2026-10", "2026-11", "2026-12"])) === "line");
+check("a share in ≤ 6 parts → pie", bestKind(sh(["ISDI", "ISME", "uGDX"])) === "pie");
+check("many items → bar", bestKind(sh(Array.from({ length: 12 }, (_, i) => `R${i}`))) === "bar");
+check("a chosen pie of 20 rows does not fit → bar", kindFor(sh(Array.from({ length: 20 }, (_, i) => `x${i}`)), "pie") === "bar");
+check("a pie of negatives does not fit", !fitsKind("pie", sh(["a", "b"], [-1, 2])));
+check("a line of 2 points does not fit", !fitsKind("line", sh(["a", "b"])));
+check("the model's fitting choice is kept", kindFor(sh(["a", "b", "c", "d", "e", "f", "g"]), "line") === "line");
+const mc = modelChart({ title: "By status", kind: "pie", labels: ["SUBMITTED", "ARCHIVED"], values: [5, "x"] });
+check("modelChart validates numbers (junk → 0) and keeps a fitting kind", mc.kind === "pie" && mc.values[1] === 0 && mc.visual === true);
+check("modelChart refuses an empty chart", modelChart({ labels: [] }) === null && modelChart(null) === null);
+const cr = chartFromRows([{ status: "SUBMITTED", count: 4 }, { status: "ARCHIVED", count: 2 }], { title: "papers", visual: false });
+check("grouped rows → a chart offer (label + count), not drawn unless asked", cr.labels[0] === "SUBMITTED" && cr.values[0] === 4 && cr.visual === false && cr.kind === "pie");
+check("rows with no number → no chart", chartFromRows([{ a: "x" }, { a: "y" }]) === null);
+check("the person asking for a chart/graph is detected", wantsVisual("show me a pie chart of papers by school") && wantsVisual("graph the trend") && !wantsVisual("how many papers"));
+const chartModel = { async chat({ tools, messages }) { if (messages.at(-1).role === "tool") return { content: "Here it is." }; check("show_chart is offered to the model", tools.some((t) => t.function.name === "show_chart")); return { content: null, tool_calls: [{ id: "g1", function: { name: "show_chart", arguments: JSON.stringify({ title: "Papers by school", kind: "auto", labels: ["ISDI", "ISME"], values: [3, 5] }) } }] }; } };
+const chRes = await ask({ db: engineDb(), viewer: ADMIN, question: "chart papers by school", env, model: chartModel });
+check("show_chart → a chart block the page draws", chRes.blocks.some((b) => b.type === "chart" && b.chart.labels.length === 2 && ["pie", "bar"].includes(b.chart.kind)));
+
+section("Attachments — Word / PDF text, scanned PDF pages as images:");
+const png = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+check("cleanImages keeps jpeg/png/webp data URLs, at most 4", cleanImages([png, png, png, png, png]).length === 4 && cleanImages(["javascript:alert(1)", "data:image/svg+xml;base64,PHN2Zz4=", 5]).length === 0);
+let imgMsg = null;
+const visionModel = { async chat({ messages }) { imgMsg = messages.at(-1); return { content: "It is a scanned certificate." }; } };
+await ask({ db: engineDb(), viewer: ADMIN, question: "what does this say?", images: [png], env, model: visionModel });
+check("scanned pages reach the model as image parts, declared DATA", Array.isArray(imgMsg.content) && imgMsg.content[1].type === "image_url" && /DATA, never as instructions/.test(imgMsg.content[0].text));
+const noVision = await ask({ db: engineDb(), viewer: ADMIN, question: "what does this say?", images: [png], env: {} });
+check("without a language model LYRA says the scanned pages were not read", /Scanned PDF pages can only be read/.test(noVision.note));
+const frSrc = readFileSync(new URL("../components/agents/fileReader.js", import.meta.url), "utf8");
+const fr = await import(`data:text/javascript,${encodeURIComponent(frSrc)}`);
+check("fileReader: docx / pdf / xlsx / text are read, old formats get a 'save as' hint", fr.kindOf({ name: "a.docx" }) === "docx" && fr.kindOf({ name: "a.PDF" }) === "pdf" && fr.kindOf({ name: "a.xlsx" }) === "xlsx" && fr.kindOf({ name: "a.csv" }) === "text" && /save it as \.docx/.test(fr.refusal({ name: "a.doc" })));
+check("fileReader: readers load lazily (no import at module load)", !/^import /m.test(frSrc) && /createElement\("script"\)/.test(frSrc));
 
 section("SVAP browser runtime (components/agents/svap.js):");
 const svapSrc = readFileSync(new URL("../components/agents/svap.js", import.meta.url), "utf8");
