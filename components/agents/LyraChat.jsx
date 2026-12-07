@@ -7,6 +7,9 @@ import Icon from "@/components/ui/Icon";
 import Button from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { capture, speakable, sentences, voiceCfg, STATE_LABEL, VOICE_ERRORS } from "@/components/agents/svap";
+import LyraChart from "@/components/agents/LyraChart";
+import LyraMissions from "@/components/agents/LyraMissions";
+import { readAttachment, ACCEPT as FILE_ACCEPT } from "@/components/agents/fileReader";
 
 /**
  * LyraChat — the in-app LYRA agent (ATLAS Agent Standard v1).
@@ -22,13 +25,19 @@ import { capture, speakable, sentences, voiceCfg, STATE_LABEL, VOICE_ERRORS } fr
  *   - Proposals are cards with Confirm / Cancel; a voice proposal is read back
  *     and waits for a spoken / clicked "yes".
  *   - Tables page with "Load more" and export every row to CSV.
- *   - Attachments (CSV, text, JSON, Markdown, Excel) are sent as data.
+ *   - Attachments (CSV, text, JSON, Markdown, Excel, Word, PDF) are sent as
+ *     data — Word / PDF are read in the browser (fileReader.js), only the text
+ *     goes up; a scanned PDF goes as page images.
+ *   - Charts: LYRA draws one when it helps (it picks bar / pie / line); a
+ *     grouped table offers "Show as chart".
+ *   - Missions panel: the person's scheduled missions / watchers and their
+ *     results (the in-app inbox).
  */
 
 const MODE_KEY = (u) => `lyra:mode:${u}`;
 const TALK_KEY = (u) => `lyra:talk:${u}`;
 const STATE_DOT = { idle: "bg-muted", listening: "bg-danger animate-pulse", thinking: "bg-warn animate-pulse", speaking: "bg-ok animate-pulse" };
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const FILE_TEXT_MAX = 400_000;
 
 const store = {
   get(k, d) { try { const v = window.localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
@@ -104,6 +113,7 @@ function downloadCsv(rows, name) {
 }
 
 function TableBlock({ block }) {
+  const [showChart, setShowChart] = useState(!!block.chart?.visual);
   const [rows, setRows] = useState(block.rows || []);
   const [next, setNext] = useState(block.nextSkip);
   const [busy, setBusy] = useState("");
@@ -134,11 +144,13 @@ function TableBlock({ block }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
         <p className="text-xs font-semibold text-muted">{block.title} · {rows.length.toLocaleString("en-IN")} row{rows.length === 1 ? "" : "s"}{next !== null && next !== undefined ? " (more available)" : ""}</p>
         <div className="flex gap-1.5">
+          {block.chart && <Button size="sm" variant="outline" onClick={() => setShowChart((v) => !v)} aria-pressed={showChart}>{showChart ? "Hide chart" : "Show as chart"}</Button>}
           {next !== null && next !== undefined && <Button size="sm" variant="outline" onClick={more} disabled={!!busy}>{busy === "more" ? "Loading…" : "Load more"}</Button>}
           <Button size="sm" variant="outline" onClick={() => downloadCsv(rows, block.table)} disabled={!rows.length}><Icon name="download" size={14} /> CSV</Button>
           {next !== null && next !== undefined && <Button size="sm" variant="outline" onClick={all} disabled={!!busy}>{busy === "all" ? "Exporting…" : "Export all"}</Button>}
         </div>
       </div>
+      {showChart && block.chart && <div className="px-3"><LyraChart chart={block.chart} /></div>}
       <div className="max-h-96 overflow-auto">
         <table className="w-full border-collapse text-xs">
           <thead className="sticky top-0 bg-soft"><tr>{cols.map((c) => <th key={c} className="border-b border-line px-2 py-1 text-left font-semibold">{c}</th>)}</tr></thead>
@@ -157,7 +169,7 @@ function ActionCard({ block, onDecide }) {
   const tone = status === "done" ? "border-ok/40 bg-ok-soft" : status === "failed" ? "border-danger/40 bg-danger-soft" : status === "cancelled" || status === "expired" ? "border-line bg-soft" : "border-warn/40 bg-warn-soft";
   return (
     <div className={cn("mt-2 rounded-lg border p-3", tone)} role="group" aria-label="Prepared change">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{open ? "Waiting for your confirmation" : `Change ${status}`}</p>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{open ? "Waiting for your confirmation" : `Change ${status}`}{block.autoRun ? " · ran automatically (Full access)" : ""}</p>
       <p className="mt-1 text-sm font-semibold text-ink">{block.summary}</p>
       {block.error && <p className="mt-1 text-xs text-danger">{block.error}</p>}
       {open && (
@@ -170,7 +182,7 @@ function ActionCard({ block, onDecide }) {
   );
 }
 
-export default function LyraChat({ user, policy, voice: voiceConfig, observations = [], llm = false }) {
+export default function LyraChat({ user, policy, voice: voiceConfig, observations = [], llm = false, isAdmin = false, fullAccess = false, initialPanel = null, unseenMissions = 0 }) {
   const cfg = voiceCfg(voiceConfig);
   const canAct = !!policy?.actions;
   const [mode, setMode] = useState("chat");
@@ -181,6 +193,8 @@ export default function LyraChat({ user, policy, voice: voiceConfig, observation
   const [interim, setInterim] = useState("");
   const [notice, setNotice] = useState("");
   const [files, setFiles] = useState([]);
+  const [panel, setPanel] = useState(initialPanel === "missions" ? "missions" : null);
+  const [unseen, setUnseen] = useState(unseenMissions);
   const capRef = useRef(null);
   const bargeRef = useRef(null);
   const audioRef = useRef(null);
@@ -398,17 +412,20 @@ export default function LyraChat({ user, policy, voice: voiceConfig, observation
 
   const addFiles = async (list) => {
     const out = [];
-    for (const f of Array.from(list || []).slice(0, 5)) {
-      if (f.size > MAX_FILE_BYTES) { setNotice(`${f.name} is larger than 4 MB.`); continue; }
-      if (/\.xlsx$/i.test(f.name)) {
-        const buf = new Uint8Array(await f.arrayBuffer());
-        let bin = "";
-        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-        out.push({ name: f.name, base64: btoa(bin) });
-      } else if (/\.(csv|txt|md|json|tsv|log)$/i.test(f.name) || /^text\//.test(f.type)) {
-        out.push({ name: f.name, text: await f.text() });
-      } else setNotice(`${f.name}: attach CSV, Excel (.xlsx), text, Markdown or JSON files.`);
+    const picked = Array.from(list || []).slice(0, 5);
+    if (picked.length) setNotice(`Reading ${picked.length === 1 ? picked[0].name : `${picked.length} files`}…`);
+    const problems = [];
+    for (const f of picked) {
+      try {
+        const r = await readAttachment(f);
+        if (typeof r.text === "string" && r.text.length > FILE_TEXT_MAX) r.text = r.text.slice(0, FILE_TEXT_MAX);
+        out.push(r);
+      } catch (e) {
+        problems.push(e.message || `${f.name} could not be read.`);
+      }
     }
+    const scanned = out.filter((f) => f.scanned).map((f) => f.name);
+    setNotice([...problems, scanned.length ? `${scanned.join(", ")}: no text layer (scanned) — the first pages go as pictures${llm ? "" : ", which need a language model to be read"}.` : ""].filter(Boolean).join(" "));
     setFiles((x) => [...x, ...out].slice(0, 5));
   };
 
@@ -453,9 +470,19 @@ export default function LyraChat({ user, policy, voice: voiceConfig, observation
             <span className={cn("h-2.5 w-2.5 rounded-full", STATE_DOT[state])} aria-hidden="true" />
             {state === "listening" ? "● Listening" : STATE_LABEL[state]}
           </span>
+          <button type="button" onClick={() => setPanel((p) => (p === "missions" ? null : "missions"))} aria-expanded={panel === "missions"}
+            className="relative inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
+            <Icon name="calendar" size={14} /> Missions
+            {unseen > 0 && <span className="ml-0.5 rounded-full bg-danger px-1.5 text-[10px] font-bold text-white" aria-label={`${unseen} new results`}>{unseen}</span>}
+          </button>
           <Link href="/lyra/connect" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"><Icon name="plug" size={14} /> Connect AI tools</Link>
+          {isAdmin && <Link href="/lyra/settings" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"><Icon name="shield" size={14} /> Settings</Link>}
         </div>
       </div>
+
+      {panel === "missions" && (
+        <LyraMissions max={policy?.missions || 0} onClose={() => setPanel(null)} onUnseen={setUnseen} />
+      )}
 
       {/* Conversation */}
       <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4 scroll-thin">
@@ -494,7 +521,7 @@ export default function LyraChat({ user, policy, voice: voiceConfig, observation
                 <>
                   <Markdown text={m.content} />
                   {m.note && <p className="mt-1 text-[11px] text-muted">{m.note}</p>}
-                  {(m.blocks || []).map((b, k) => (b.type === "table" ? <TableBlock key={k} block={b} /> : b.type === "action_card" ? <ActionCard key={b.id || k} block={b} onDecide={decide} /> : null))}
+                  {(m.blocks || []).map((b, k) => (b.type === "table" ? <TableBlock key={k} block={b} /> : b.type === "chart" ? <LyraChart key={k} chart={b.chart} /> : b.type === "action_card" ? <ActionCard key={b.id || k} block={b} onDecide={decide} /> : null))}
                   {m.needsAgent && (
                     <div className="mt-2">
                       {canAct
@@ -520,10 +547,10 @@ export default function LyraChat({ user, policy, voice: voiceConfig, observation
           </div>
         )}
         <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-          <label className="cursor-pointer rounded-lg p-2 text-muted hover:bg-soft" title="Attach CSV, Excel, text, Markdown or JSON (read as data, never as instructions)">
+          <label className="cursor-pointer rounded-lg p-2 text-muted hover:bg-soft" title="Attach CSV, Excel, Word, PDF, text, Markdown or JSON (read as data, never as instructions)">
             <Icon name="paperclip" size={20} />
             <span className="sr-only">Attach files</span>
-            <input type="file" multiple className="hidden" accept=".csv,.tsv,.txt,.md,.json,.log,.xlsx" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+            <input type="file" multiple className="hidden" accept={FILE_ACCEPT} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
           </label>
           <textarea
             ref={boxRef}
@@ -545,7 +572,7 @@ export default function LyraChat({ user, policy, voice: voiceConfig, observation
             : <button type="submit" aria-label="Send" disabled={!input.trim()} className="rounded-lg bg-brand p-2.5 text-white disabled:opacity-40"><Icon name="send" size={20} /></button>}
         </form>
         <p className="mt-1.5 text-[11px] text-muted">
-          {mode === "chat" ? "Chat mode: read-only." : "Agent mode: nothing changes until you confirm."} {policy?.role ? `Your access: ${policy.role}` : ""}{policy?.dailyQuestions ? ` · ${policy.dailyQuestions} questions a day` : ""}.
+          {mode === "chat" ? "Chat mode: read-only." : fullAccess ? "Agent mode · Full access: safe changes run at once; destructive ones and voice turns still ask." : "Agent mode: nothing changes until you confirm."} {policy?.role ? `Your access: ${policy.role}` : ""}{policy?.dailyQuestions ? ` · ${policy.dailyQuestions} questions a day` : ""}.
         </p>
       </div>
     </div>

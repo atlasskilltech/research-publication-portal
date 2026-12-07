@@ -1,5 +1,7 @@
 // LYRA in-app agent — ask a question (Chat or Agent mode).
-//   POST { question, history?, mode: "chat"|"agent", voice?, timeZone?, files?: [{ name, text } | { name, base64 }] }
+//   POST { question, history?, mode: "chat"|"agent", voice?, timeZone?, files?: [{ name, text } | { name, base64 } | { name, images }] }
+// Word / PDF are read in the browser (components/agents/fileReader.js) and arrive
+// as text; a scanned PDF arrives as up to 3 page images (JPEG data URLs).
 // Identity from the session cookie; CSRF by middleware.js. The mode is enforced
 // server-side (lib/lyraChat/engine.mjs): chat never prepares a change.
 import { NextResponse } from "next/server";
@@ -11,7 +13,7 @@ import { readXlsx } from "@/lib/xlsx.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_BYTES = 12 * 1024 * 1024;
 
 const csvCell = (v) => {
   const s = v instanceof Date ? v.toISOString().slice(0, 10) : v === null || v === undefined ? "" : String(v);
@@ -31,12 +33,14 @@ function xlsxToText(f) {
 
 export async function POST(request) {
   const declared = Number(request.headers.get("content-length") || 0);
-  if (declared > MAX_BYTES) return NextResponse.json({ error: "The question and attachments are too large (8 MB at most)." }, { status: 413, headers: NO_STORE });
+  if (declared > MAX_BYTES) return NextResponse.json({ error: "The question and attachments are too large (12 MB at most)." }, { status: 413, headers: NO_STORE });
   const { viewer, res } = await lyraViewer();
   if (!viewer) return res;
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Send JSON." }, { status: 400, headers: NO_STORE });
-  const files = (Array.isArray(body.files) ? body.files : []).slice(0, 5).map((f) => (f && f.base64 ? { name: f.name, text: xlsxToText(f) } : { name: f?.name, text: f?.text }));
+  const raw = (Array.isArray(body.files) ? body.files : []).slice(0, 5);
+  const files = raw.map((f) => (f && f.base64 ? { name: f.name, text: xlsxToText(f) } : { name: f?.name, text: typeof f?.text === "string" ? f.text : "" }));
+  const images = raw.flatMap((f) => (Array.isArray(f?.images) ? f.images : []));
   try {
     const out = await ask({
       db,
@@ -47,6 +51,7 @@ export async function POST(request) {
       voice: !!body.voice,
       timeZone: typeof body.timeZone === "string" ? body.timeZone : null,
       files,
+      images,
     });
     return NextResponse.json(out, { headers: NO_STORE });
   } catch (e) {

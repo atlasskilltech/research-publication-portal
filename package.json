@@ -46,6 +46,7 @@
     "test:agent-api-lyra": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/test-agent-api-lyra.mjs",
     "test:lyra-logic": "node scripts/test-lyra-logic.mjs",
     "test:lyra-agent": "node scripts/test-lyra-agent.mjs",
+    "test:lyra-missions-mysql": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/test-lyra-missions-mysql.mjs",
     "achievements:import": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/import-achievements.mjs",
     "test:achievement-import": "node scripts/test-achievement-import.mjs",
     "storage:check": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/storage-check.mjs",
