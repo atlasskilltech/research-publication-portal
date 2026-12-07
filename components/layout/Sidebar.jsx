@@ -48,6 +48,9 @@ function NavLinks({ onNavigate }) {
     items.push({ label: "Research Policy", href: "/research-policy", icon: "shield" });
   }
 
+  // LYRA, the portal's agent: everyone (answers are scoped to the person's own access server-side).
+  if (!items.some((i) => i.href === "/lyra")) items.push({ label: "Ask LYRA", href: "/lyra", icon: "sparkle" });
+
   // Highlight only the most specific match (so /publications/manage doesn't
   // also light up "Published" at /publications).
   const matches = (href) => pathname === href || pathname.startsWith(href + "/");

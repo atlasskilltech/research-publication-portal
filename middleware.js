@@ -16,7 +16,7 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const APP_PREFIXES = [
   "/dashboard", "/papers", "/submissions", "/submit", "/reviews", "/revisions", "/editorial",
   "/publications/manage", "/activity", "/users", "/volumes", "/archive", "/import", "/account", "/statistics", "/approvals",
-  "/achievements", "/research-policy", "/intelligence-keys",
+  "/achievements", "/research-policy", "/intelligence-keys", "/lyra",
 ];
 
 function allowedOrigins(request) {
@@ -63,5 +63,6 @@ export const config = {
     "/revisions/:path*", "/editorial/:path*", "/publications/manage/:path*", "/activity/:path*",
     "/users/:path*", "/volumes/:path*", "/archive/:path*", "/import/:path*", "/statistics/:path*",
     "/approvals/:path*", "/achievements/:path*", "/research-policy/:path*", "/intelligence-keys/:path*",
+    "/lyra/:path*",
   ],
 };
