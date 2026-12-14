@@ -215,7 +215,11 @@ try {
   r = await as(U.student.email.toUpperCase(), "GET", "/me");
   check("email matched case-insensitively", r.status === 200 && r.body.actingAs.name === "Sam Student");
   r = await as(null, "GET", "/me");
-  check("no header → key acts on its own", r.status === 200 && r.body.actingAs === null);
+  check("no header → 403 USER_REQUIRED (a key never acts on its own)", r.status === 403 && r.body.code === "USER_REQUIRED");
+  r = await as(null, "GET", "/submissions");
+  check("no header on list_submissions → 403 USER_REQUIRED, never every paper", r.status === 403 && r.body.code === "USER_REQUIRED" && !("submissions" in r.body));
+  r = await as(null, "GET", "/manifest");
+  check("no header on the manifest → 200 (exempt), no user block", r.status === 200 && !("user" in r.body));
   r = await api({ method: "GET", path: "/manifest", query: new URLSearchParams(), headers: new Headers({ "X-IntelligenceOS-User": U.admin.email }), body: "", ip: null });
   check("a user header never replaces the key (no key → 401)", r.status === 401);
 

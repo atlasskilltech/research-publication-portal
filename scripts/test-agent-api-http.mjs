@@ -15,10 +15,12 @@ import { uuid } from "../lib/auth/crypto.mjs";
 const h = makeHarness(process.argv[2]);
 const { check, db, T } = h;
 const keyIds = [];
+let ACTING = null; // every call names the admin (X-IntelligenceOS-User) unless `user: null`
 
-async function agent(path, { key, method = "GET", body } = {}) {
+async function agent(path, { key, method = "GET", body, user = ACTING } = {}) {
   const headers = { "X-IntelligenceOS-Agent": "HTTP test agent", "X-IntelligenceOS-Run": `run-${h.tag()}` };
   if (key) headers.Authorization = `Bearer ${key}`;
+  if (user) headers["X-IntelligenceOS-User"] = user;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(`${h.BASE}/agent-api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   let data = null;
@@ -29,6 +31,7 @@ async function agent(path, { key, method = "GET", body } = {}) {
 async function main() {
   console.log(`\n=== IntelligenceOS Agent API HTTP (app ${h.BASE}) ===\n`);
   const admin = await h.mkAdmin();
+  ACTING = admin.email;
   const faculty = await h.mkUser({ kind: "fac" });
   const pid = uuid();
   h.manifest.papers.push(pid);
@@ -73,6 +76,10 @@ async function main() {
   check("manifest (read + write) → 5 actions", r.data.actions.length === 5);
   r = await agent(`/submissions/${pid}/notes`, { key: ro, method: "POST", body: { note: "x" } });
   check("read-only key → write action → 403", r.status === 403);
+  r = await agent("/submissions", { key: ro, user: null });
+  check("no X-IntelligenceOS-User → 403 USER_REQUIRED", r.status === 403 && r.data?.code === "USER_REQUIRED");
+  r = await agent("/manifest", { key: ro, user: null });
+  check("manifest without a user → 200 (exempt)", r.status === 200 && !r.data.user);
   r = await agent("/submissions?department=ISDI&limit=200", { key: ro });
   check("list_submissions → 200", r.status === 200 && r.data.submissions.some((s) => s.id === pid));
   r = await agent(`/submissions/${ref}`, { key: ro });

@@ -139,23 +139,29 @@ try {
   check("manifest agent block", r.body.agent?.name === "LYRA" && r.body.agent.avatarUrl === "https://research.example.edu/agents/lyra.svg" && r.body.agent.role === "Research Guide · Research Publication");
   r = await as(null, "/manifest", { key: wo.key });
   check("a key without research.read lists none of them", !LYRA_IDS.some((id) => ids(r.body).includes(id)));
-  check("…and calling lyra_brain with it → 403", (await as(null, "/lyra/brain", { key: wo.key })).status === 403);
+  check("…and calling lyra_brain with it → 403", (await as(U.admin, "/lyra/brain", { key: wo.key })).status === 403);
+  for (const p of ["/lyra/brain", "/lyra/memory", "/lyra/activity"]) {
+    r = await as(null, p);
+    check(`${p} without X-IntelligenceOS-User → 403 USER_REQUIRED (never the organisation view)`, r.status === 403 && r.body.code === "USER_REQUIRED");
+  }
+  r = await as(null, "/lyra/ask", { query: { question: "how many submissions by status?" } });
+  check("ask_lyra without a user → 403 USER_REQUIRED", r.status === 403 && r.body.code === "USER_REQUIRED");
   for (const who of ["student", "aidc", "editor"]) {
     r = await as(U[who], "/manifest");
     check(`${who}: per-user manifest still lists the four LYRA actions`, LYRA_IDS.every((id) => ids(r.body).includes(id)));
   }
 
-  section("lyra_brain — organisation (key, administrator):");
-  r = await as(null, "/lyra/brain");
+  section("lyra_brain — organisation (administrator):");
+  r = await as(U.admin, "/lyra/brain");
   let b = r.body;
   check("200 with builtAt / stale / building / gaps", r.status === 200 && !!b.builtAt && b.stale === false && b.building === false && Array.isArray(b.gaps) && b.gaps.length === 0, JSON.stringify(b.gaps));
   check("submissions by status (all 5)", b.scope === "organisation" && b.submissions.total === 5 && b.submissions.byStatus.SUBMITTED === 2 && b.submissions.byStatus.UNDER_REVIEW === 2 && b.submissions.byStatus.ACCEPTED === 1);
   const w = b.workflow;
-  check("pipeline: 2 waiting for a reviewer (both > 7 days), 1 desk review, 2 overdue reviews", w.awaitingReviewerAssignment === 2 && w.waitingOver7Days.reviewerAssignment === 2 && w.awaitingDeskReview === 1 && w.overdueReviews === 2, JSON.stringify(w));
+  check("pipeline (administrator: own P4 excluded): 1 waiting for a reviewer (> 7 days), 1 desk review, 2 overdue reviews", w.awaitingReviewerAssignment === 1 && w.waitingOver7Days.reviewerAssignment === 1 && w.awaitingDeskReview === 1 && w.overdueReviews === 2, JSON.stringify(w));
   check("pipeline: 1 decision waiting for final approval (> 7 days), 1 unreleased draft, 1 accepted unpublished", w.decisionsAwaitingApproval === 1 && w.waitingOver7Days.finalApproval === 1 && w.decisionDraftsUnreleased === 1 && w.acceptedAwaitingPublication === 1);
   check("revisions: 1 open, 1 overdue; publications + volumes + achievements present", b.revisions.open === 1 && b.revisions.overdue === 1 && b.publications.scheduled === 0 && b.volumes.total === 0 && b.achievements.awaitingVerification === 1);
   check("observations carry count, question and fix", b.observations.length >= 5 && b.observations.every((o) => o.count > 0 && o.question && o.fix) && b.observations[0].severity === "high");
-  const again = (await as(null, "/lyra/brain")).body;
+  const again = (await as(U.admin, "/lyra/brain")).body;
   check("second read within 5 minutes is the cached snapshot", again.builtAt === b.builtAt);
   r = await as(U.admin, "/lyra/brain");
   check("administrator: organisation, but never manages their own paper (P4 not in the pipeline)", r.body.scope === "organisation" && r.body.submissions.total === 5 && r.body.workflow.awaitingReviewerAssignment === 1 && !!r.body.myWork?.asAuthor);
@@ -176,7 +182,7 @@ try {
   check("Program Chair: pipeline over the paper with an approval request", r.body.workflow?.decisionsAwaitingApproval === 1 && r.body.papersManaged === 1);
 
   section("lyra_memory — scan of the real schema:");
-  r = await as(null, "/lyra/memory");
+  r = await as(U.admin, "/lyra/memory");
   const m = r.body;
   const tbl = (n) => m.tables.find((t) => t.table === n);
   const colOf = (t, c) => tbl(t)?.columns.find((x) => x.name === c);
@@ -197,9 +203,9 @@ try {
   check("student: structure only (no rows, fill, values, dates)", r.body.scope === "structure" && r.body.tables.length === m.tables.length && !/"rows"|"fill"|"top"|"newest"|"oldest"/.test(JSON.stringify(r.body.tables)));
   r = await as(U.student, "/lyra/memory", { query: { refresh: "1" } });
   check("refresh=1 as a student → refused with a note", /administrator/.test((r.body.notes || [])[0] || ""));
-  r = await as(null, "/lyra/memory", { query: { refresh: "1" } });
-  check("refresh=1 as the key right after a scan → throttled note", /less than|already running/.test((r.body.notes || [])[0] || ""));
-  check("refresh must be 1/0/true/false", (await as(null, "/lyra/memory", { query: { refresh: "yes" } })).status === 400);
+  r = await as(U.admin, "/lyra/memory", { query: { refresh: "1" } });
+  check("refresh=1 as an administrator right after a scan → throttled note", /less than|already running/.test((r.body.notes || [])[0] || ""));
+  check("refresh must be 1/0/true/false", (await as(U.admin, "/lyra/memory", { query: { refresh: "yes" } })).status === 400);
 
   section("Memory scan: time budget + resume, single-flight lock:");
   const partial = await scanSchema(db, { budgetMs: -1, pauseMs: 0 });
@@ -219,7 +225,7 @@ try {
 
   section("ask_lyra:");
   const before = await db.query(`SELECT id, status FROM \`${T.papers}\` ORDER BY id`);
-  check("question is required → 400", (await as(null, "/lyra/ask")).status === 400);
+  check("question is required → 400", (await as(U.admin, "/lyra/ask")).status === 400);
   r = await as(U.admin, "/lyra/ask", { query: { question: "What needs attention today?" }, headers: { "X-IntelligenceOS-Timezone": "Asia/Kolkata" } });
   check("overview from the brain, deterministic, with greeting + IST", r.status === 200 && r.body.mode === "deterministic" && r.body.sources.includes("lyra_brain") && /waiting for a reviewer/.test(r.body.answer) && /^(Good (morning|afternoon|evening)|Hello), Asha!$/.test(r.body.greeting) && r.body.timeZone === "Asia/Kolkata", r.body.answer);
   check("no AI model note; nothing waits for confirmation", /no AI model/.test(r.body.note) && Array.isArray(r.body.waiting_for_confirmation) && r.body.waiting_for_confirmation.length === 0);
@@ -231,15 +237,15 @@ try {
   check("AIDC author asking about reviews → not part of their access", (r.body.notAvailableToYou || []).includes("list_review_assignments") && /not part of your portal access/.test(r.body.answer));
   r = await as(U.editor, "/lyra/ask", { query: { question: "how many reviews are overdue and how many decisions wait for approval?" } });
   check("editor: counts from the live read actions", r.body.sources.includes("list_review_assignments") && /overdue/.test(r.body.answer) && typeof r.body.data.reviews?.overdue === "number", r.body.answer);
-  r = await as(null, "/lyra/ask", { query: { question: "how many submissions by status?" } });
-  check("key: submission counts", /The portal has 5 submissions/.test(r.body.answer), r.body.answer);
+  r = await as(U.admin, "/lyra/ask", { query: { question: "how many submissions by status?" } });
+  check("administrator: submission counts", /The portal has 5 submissions/.test(r.body.answer), r.body.answer);
   const after = await db.query(`SELECT id, status FROM \`${T.papers}\` ORDER BY id`);
   check("ask_lyra never writes (papers unchanged, no agent activity rows)", JSON.stringify(before) === JSON.stringify(after)
     && !(await db.one(`SELECT 1 AS x FROM \`${T.paperActivity}\` WHERE action LIKE 'AGENT_%' LIMIT 1`)));
-  check("question longer than 2000 characters → 400", (await as(null, "/lyra/ask", { query: { question: "x".repeat(2001) } })).status === 400);
+  check("question longer than 2000 characters → 400", (await as(U.admin, "/lyra/ask", { query: { question: "x".repeat(2001) } })).status === 400);
 
   section("lyra_activity:");
-  r = await as(null, "/lyra/activity");
+  r = await as(U.admin, "/lyra/activity");
   const a = r.body;
   check("C4 shape { persona, status, today, recent }", r.status === 200 && a.persona.name === "LYRA" && ["working", "waiting", "idle"].includes(a.status.state) && typeof a.status.waitingConfirmations === "number"
     && ["asks", "proposals", "actions", "missions", "failures"].every((k) => typeof a.today[k] === "number") && Array.isArray(a.recent), JSON.stringify(a.status));
@@ -253,9 +259,9 @@ try {
   const studentLog = Number((await db.one(`SELECT COUNT(*) AS n FROM \`${T.agentApiLog}\` WHERE acting_email = ? AND action NOT IN ('manifest','lyra_activity')`, [U.student.email])).n);
   check("student sees only their own requests", r.body.scope === "mine" && r.body.recent.filter((x) => x.id.startsWith("log-")).length === studentLog && r.body.recent.every((x) => !/an administrator|the connecting key|an AIDC author/.test(x.title)), `${r.body.recent.length} vs ${studentLog}`);
   const mid = a.recent[Math.min(2, a.recent.length - 1)].at;
-  r = await as(null, "/lyra/activity", { query: { since: mid } });
+  r = await as(U.admin, "/lyra/activity", { query: { since: mid } });
   check("since filters to newer rows", r.body.recent.every((x) => Date.parse(x.at) > Date.parse(mid)));
-  check("bad since → 400; limit > 100 → 400", (await as(null, "/lyra/activity", { query: { since: "yesterday-ish" } })).status === 400 && (await as(null, "/lyra/activity", { query: { limit: "101" } })).status === 400);
+  check("bad since → 400; limit > 100 → 400", (await as(U.admin, "/lyra/activity", { query: { since: "yesterday-ish" } })).status === 400 && (await as(U.admin, "/lyra/activity", { query: { limit: "101" } })).status === 400);
   check("LYRA calls are in research_agent_api_log", !!(await db.one(`SELECT 1 AS x FROM \`${T.agentApiLog}\` WHERE action = 'ask_lyra' AND acting_email = ? AND status = 200 LIMIT 1`, [U.student.email])));
 
   section("Privacy across every LYRA answer:");

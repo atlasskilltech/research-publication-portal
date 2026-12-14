@@ -62,7 +62,8 @@ check("likely links: paper_id → papers, reviewer → users", rel.some((r) => r
 const fullMem = { builtAt: "2026-12-01T00:00:00.000Z", tables: [{ table: "research_papers", purpose: "p", rows: 7, newest: "x", oldest: "y", sampled: 7, columns: [{ name: "status", type: "enum", kind: "value", fill: 100, top: [{ value: "SUBMITTED", count: 3 }] }], relations: [] }], gaps: [] };
 const struct = memoryForViewer(fullMem, { id: "u1", isAdmin: false });
 check("non-admin gets structure only (no rows, fill, values or dates)", struct.scope === "structure" && !JSON.stringify(struct.tables).match(/"rows"|"fill"|"top"|"newest"|SUBMITTED/), JSON.stringify(struct.tables));
-check("key / administrator get the full memory", memoryForViewer(fullMem, null).scope === "full" && memoryForViewer(fullMem, { isAdmin: true }).tables[0].rows === 7);
+check("administrator gets the full memory", memoryForViewer(fullMem, { isAdmin: true }).scope === "full" && memoryForViewer(fullMem, { isAdmin: true }).tables[0].rows === 7);
+check("nobody named is never admin-equivalent (structure only)", memoryForViewer(fullMem, null).scope === "structure");
 check("org rules carry no personal values", ORG_RULES.every((r) => sampleValueOk("x") && !/@/.test(r.rule)));
 
 section("Memory store: single-flight, lazy build, refresh gating:");
@@ -77,11 +78,12 @@ section("Memory store: single-flight, lazy build, refresh gating:");
   check("first read starts ONE background scan and returns building", scans === 1 && a.status.building && a.tables.length === 0 && b.status.building);
   release();
   await store.build(db);
-  const c = await store.read(db, null);
+  const ADMIN = { id: "a1", email: "a@x.org", isAdmin: true };
+  const c = await store.read(db, ADMIN);
   check("after the scan: full memory with status block", c.scope === "full" && c.tables.length === 1 && c.status.state === "complete" && !!c.builtAt && c.orgRules.length === ORG_RULES.length);
   const d = await store.read(db, { id: "s", email: "s@x.org", isAdmin: false }, { refresh: true });
   check("refresh=1 from a non-admin is refused with a note (no scan)", scans === 1 && /administrator/.test(d.notes?.[0] || "") && d.scope === "structure");
-  const e = await store.read(db, null, { refresh: true });
+  const e = await store.read(db, ADMIN, { refresh: true });
   check("refresh=1 within 5 minutes is throttled", scans === 1 && /less than/.test(e.notes?.[0] || ""));
   check("memory is in-memory (storage says so)", /in-memory/.test(c.storage));
 }
@@ -143,18 +145,22 @@ section("Brain cache: single-flight, 5-minute rebuild, stale flag:");
   const nowFn = () => new Date(clock);
   const build = async (_db, _v, n) => { builds++; await new Promise((r) => setTimeout(r, 10)); return { builtAt: n.toISOString(), observations: [], gaps: [] }; };
   const cache = createBrainCache({ build });
-  const [x, y] = await Promise.all([cache.get({}, null, { now: nowFn }), cache.get({}, null, { now: nowFn })]);
+  const ADM = { id: "a1", email: "a@x.org", isAdmin: true };
+  let refused = null;
+  try { await cache.get({}, null, { now: nowFn }); } catch (e) { refused = e; }
+  check("a brain for nobody named is refused (USER_REQUIRED), never the organisation view", refused?.status === 403 && refused?.code === "USER_REQUIRED" && builds === 0);
+  const [x, y] = await Promise.all([cache.get({}, ADM, { now: nowFn }), cache.get({}, ADM, { now: nowFn })]);
   check("two concurrent reads → one build", builds === 1 && x.builtAt === y.builtAt);
   clock += 4 * 60_000;
-  await cache.get({}, null, { now: nowFn });
+  await cache.get({}, ADM, { now: nowFn });
   check("within 5 minutes → cached (no rebuild)", builds === 1);
   clock += 2 * 60_000;
-  const z = await cache.get({}, null, { now: nowFn });
+  const z = await cache.get({}, ADM, { now: nowFn });
   check("after 5 minutes → rebuilt", builds === 2 && z.stale === false && z.ageSeconds === 0);
   await cache.get({}, { id: "u1", email: "u@x.org", isAdmin: false }, { now: nowFn });
   check("each person has their own snapshot", builds === 3 && cache.size() === 2);
   const stale = createBrainCache({ build: async () => ({ builtAt: "2026-11-29T00:00:00.000Z", observations: [], gaps: [] }) });
-  check("a snapshot older than 26 h reports stale: true", (await stale.get({}, null, { now: nowFn })).stale === true);
+  check("a snapshot older than 26 h reports stale: true", (await stale.get({}, ADM, { now: nowFn })).stale === true);
   check("brain rebuilds are recorded as activity (started → done)", ringRows().some((r) => r.kind === "brain" && r.state === "done") && ringRows().some((r) => r.kind === "brain" && r.state === "started"));
   clearActivityRing();
 }

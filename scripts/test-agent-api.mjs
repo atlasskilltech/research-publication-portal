@@ -43,9 +43,16 @@ await server.query(`CREATE DATABASE \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE
 const db = createDb(createPool({ ...conn, database: DB_NAME, connectionLimit: 4 }));
 console.log(`Agent API suite — ${(await db.one("SELECT VERSION() AS v")).v} — throwaway database ${DB_NAME}`);
 
-/** A request to the handler, shaped like the Next route builds it. */
+/**
+ * A request to the handler, shaped like the Next route builds it. Every call
+ * names the seeded administrator (X-IntelligenceOS-User) unless `headers`
+ * sets the header itself (null = send none): a call naming nobody is refused.
+ */
+let DEFAULT_USER = null;
 function call(api, method, path, { key, query = {}, body, headers = {} } = {}) {
-  const h = new Headers({ "X-IntelligenceOS-Agent": "Test agent", "X-IntelligenceOS-Run": "run-123", ...headers });
+  const h = new Headers({ "X-IntelligenceOS-Agent": "Test agent", "X-IntelligenceOS-Run": "run-123" });
+  if (DEFAULT_USER && !("X-IntelligenceOS-User" in headers)) h.set("X-IntelligenceOS-User", DEFAULT_USER);
+  for (const [k, v] of Object.entries(headers)) if (v !== null && v !== undefined) h.set(k, v);
   if (key) h.set("Authorization", `Bearer ${key}`);
   return api({ method, path, query: new URLSearchParams(query), headers: h, body: body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body), ip: "127.0.0.1" });
 }
@@ -56,7 +63,10 @@ try {
   check("research_agent_api_keys + research_agent_api_log exist", !!(await db.one("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?", [T.agentApiKeys])) && !!(await db.one("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?", [T.agentApiLog])));
 
   // ---- Seed --------------------------------------------------------------------
-  const adminId = await createRegisteredUser(db, { name: "IT Admin", email: `it.admin.${uuid().slice(0, 6)}@atlasuniversity.edu.in`, baseType: "FACULTY" });
+  const adminEmail = `it.admin.${uuid().slice(0, 6)}@atlasuniversity.edu.in`;
+  const adminId = await createRegisteredUser(db, { name: "IT Admin", email: adminEmail, baseType: "FACULTY" });
+  await db.exec(`UPDATE \`${T.users}\` SET isAdmin = 1 WHERE id = ?`, [adminId]);
+  DEFAULT_USER = adminEmail;
   const revId = await createRegisteredUser(db, { name: "Dr Reviewer", email: `it.rev.${uuid().slice(0, 6)}@atlasuniversity.edu.in`, baseType: "FACULTY" });
   const stuId = await createRegisteredUser(db, { name: "Student Author", email: `it.stu.${uuid().slice(0, 6)}@atlasuniversity.edu.in`, baseType: "STUDENT" });
   const papers = [
@@ -117,6 +127,17 @@ try {
   check("expired key → 401", r.status === 401);
   r = await call(api, "GET", "/submissions", { key: "nope" });
   check("bad key on an action → 401 (auth before routing)", r.status === 401);
+
+  // ---- A user must be named -------------------------------------------------------
+  section("403 USER_REQUIRED — a call must name a person:");
+  r = await call(api, "GET", "/submissions", { key: ro.key, headers: { "X-IntelligenceOS-User": null } });
+  check("read action without X-IntelligenceOS-User → 403 USER_REQUIRED", r.status === 403 && r.body.code === "USER_REQUIRED" && /must name the signed-in user/.test(r.body.error));
+  r = await call(api, "POST", `/submissions/${papers[0].id}/status`, { key: rw.key, headers: { "X-IntelligenceOS-User": null }, body: { status: "UNDER_REVIEW" } });
+  check("write action without a user → 403 USER_REQUIRED, nothing changed", r.status === 403 && r.body.code === "USER_REQUIRED" && (await db.one(`SELECT status FROM \`${T.papers}\` WHERE id = ?`, [papers[0].id])).status === "SUBMITTED");
+  r = await call(api, "GET", "/me", { key: ro.key, headers: { "X-IntelligenceOS-User": null } });
+  check("whoami without a user → 403 USER_REQUIRED (no 'key acts on its own')", r.status === 403 && r.body.code === "USER_REQUIRED");
+  r = await call(api, "GET", "/manifest", { key: ro.key, headers: { "X-IntelligenceOS-User": null } });
+  check("manifest without a user is still allowed (exempt, no user block)", r.status === 200 && !("user" in r.body) && r.body.actions.length > 0);
 
   // ---- Manifest -------------------------------------------------------------------
   section("Manifest:");
@@ -202,7 +223,7 @@ try {
   check("→ 201 saved", r.status === 201 && r.body.saved === true && r.body.note.note === "Looks promising.");
   const act = await db.one(`SELECT actor, detail FROM \`${T.paperActivity}\` WHERE paper_id = ? AND action = 'AGENT_NOTE_ADDED'`, [papers[0].id]);
   const d = typeof act.detail === "string" ? JSON.parse(act.detail) : act.detail;
-  check("stored in the paper's audit trail with agent + run id", act.actor === null && d.note === "Looks promising." && d.agent === "Test agent" && d.runId === "run-123" && d.key === "RW key");
+  check("stored in the paper's audit trail with agent + run id, as the named user", act.actor === adminId && d.onBehalfOf === adminEmail && d.note === "Looks promising." && d.agent === "Test agent" && d.runId === "run-123" && d.key === "RW key");
   r = await call(api, "GET", `/submissions/${papers[0].id}`, { key: ro.key });
   check("note visible via get_submission", r.body.submission.notes.length === 1 && r.body.submission.notes[0].note === "Looks promising.");
   r = await call(api, "POST", `/submissions/${papers[0].id}/notes`, { key: rw.key, body: {} });
