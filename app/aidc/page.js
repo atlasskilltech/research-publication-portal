@@ -1,21 +1,19 @@
-import PublicShell from "@/components/site/PublicShell";
-import ComingSoon from "@/components/site/ComingSoon";
+import { Roboto } from "next/font/google";
+import AidcLanding from "@/components/aidc/AidcLanding";
 import { CONFERENCE_NAME, CONFERENCE_SHORT } from "@/lib/authorRegistration";
 
+const roboto = Roboto({ subsets: ["latin"], weight: "variable", display: "swap" });
+
 export const metadata = {
-  title: `${CONFERENCE_SHORT} — ATLAS SkillTech University`,
-  description: `${CONFERENCE_NAME} — coming soon.`,
+  title: `${CONFERENCE_SHORT} — The Value of Design | ATLAS SkillTech University`,
+  description: `${CONFERENCE_NAME}: the 3rd edition, on the value of design. Full paper submissions close 31 January 2027; the conference is on 27 March 2027 (virtual).`,
 };
 
-/** /aidc — the AIDC landing page is coming soon. Registration is at /aidc/register. */
+/** /aidc — the AIDC 2027 landing page. Registration is at /aidc/register. */
 export default function AidcPage() {
   return (
-    <PublicShell>
-      <ComingSoon
-        eyebrow={CONFERENCE_SHORT}
-        title={CONFERENCE_NAME}
-        text="The conference page is on its way."
-      />
-    </PublicShell>
+    <main className={roboto.className}>
+      <AidcLanding />
+    </main>
   );
 }

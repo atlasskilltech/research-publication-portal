@@ -1,0 +1,62 @@
+/*
+ * AIDC 2027 landing page (/aidc) only. Every class is prefixed `aidc-`.
+ *
+ * From 1280px up the page reproduces the Figma frame (1728px wide): every
+ * position and size is a multiple of --u, one design pixel, which scales with
+ * the viewport up to 1728px and stays 1px beyond (the frame is then centred
+ * and its full-bleed bands run on to the screen edges).
+ * Below 1280px the same markup flows as an ordinary responsive page.
+ */
+.aidc {
+  --u: 1px;
+  --aidc-ink: #212121;
+  --aidc-purple: #883994;
+  --aidc-pink: #ed0f77;
+  --aidc-plum: #b12988;
+  background: #f2f2f2;
+  color: var(--aidc-ink);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+.aidc-br { display: none; }
+.aidc-art { display: none; }
+
+@media (min-width: 1280px) {
+  .aidc { --u: calc(min(100vw, 1728px) / 1728); }
+
+  .aidc-stage {
+    position: relative;
+    width: calc(var(--u) * 1728);
+    height: calc(var(--u) * var(--h));
+    margin: 0 auto;
+    padding: 0;
+  }
+
+  .aidc-art {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: calc(var(--u) * 1728);
+    height: calc(var(--u) * var(--h));
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .aidc-x {
+    position: absolute;
+    margin: 0;
+    top: var(--xt);
+    left: var(--xl, auto);
+    right: var(--xr, auto);
+    width: var(--xw, auto);
+    height: var(--xh, auto);
+  }
+  .aidc-f {
+    font-size: var(--xfs);
+    line-height: var(--xlh);
+  }
+  .aidc-lines { white-space: nowrap; }
+  .aidc-br { display: inline; }
+}
