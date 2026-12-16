@@ -31,7 +31,7 @@ export default async function LoginPage({ searchParams }) {
   const notice = Object.hasOwn(NOTICES, sp.notice) ? NOTICES[sp.notice] : null;
   const next = safeNextPath(sp.callbackUrl);
   return (
-    <div className="flex-1 lg:grid lg:grid-cols-2">
+    <div className="mx-auto w-full max-w-7xl flex-1 lg:grid lg:grid-cols-2">
       {/* ---- Hero (desktop) ---- */}
       <aside className="relative hidden overflow-hidden border-r border-line px-10 py-10 lg:flex lg:flex-col lg:justify-center">
         <div className="orbit left-[-120px] top-[120px] h-[520px] w-[520px]" aria-hidden="true" />
