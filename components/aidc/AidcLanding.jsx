@@ -47,7 +47,10 @@ function TemplateButton({ t, l, w, h, className = "", fs = 15, padL = 22 }) {
   return (
     <X t={t} l={l} w={w} h={h} className="mt-3 xl:mt-0">
       {TEMPLATE_URL ? (
-        <a href={TEMPLATE_URL} download className={`${cls} h-full w-full`} style={vars}>{inner}</a>
+        <a href={TEMPLATE_URL} target="_blank" rel="noopener noreferrer" className={`${cls} h-full w-full`} style={vars}>
+          {inner}
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
       ) : (
         <span
           role="button"

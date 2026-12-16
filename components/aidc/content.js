@@ -7,8 +7,9 @@
 
 export const REGISTER_HREF = "/aidc/register";
 
-/** Set this to the template's URL (e.g. "/aidc/AIDC-2027-full-paper-template.docx") once it exists. */
-export const TEMPLATE_URL = null;
+/** The full paper template (Google Doc); every "Download Full Paper Template" button opens it in a new tab. */
+export const TEMPLATE_URL =
+  "https://docs.google.com/document/d/1_UvNMb11tIajdOwGgW1jJvGspdH0onVhAxmyHyygMNg/edit?tab=t.0#heading=h.ejfie75ymt2c";
 
 export const NAV = [
   { label: "The Conference Theme", href: "#theme" },
