@@ -13,7 +13,7 @@ export const TEMPLATE_URL =
 
 export const NAV = [
   { label: "The Conference Theme", href: "#theme" },
-  { label: "All Subtracts", href: "#tracks" },
+  { label: "All Tracks", href: "#tracks" },
   { label: "Timelines", href: "#timeline" },
 ];
 

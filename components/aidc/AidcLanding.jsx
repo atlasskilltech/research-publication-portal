@@ -83,7 +83,7 @@ export default function AidcLanding() {
           </X>
           <nav aria-label="Conference" className="order-3 flex w-full gap-5 overflow-x-auto text-sm md:order-none md:ml-auto md:w-auto xl:contents">
             {NAV.map((item, i) => (
-              <X key={item.href} as="a" href={item.href} t={101} l={[993, 1180, 1302][i]} fs={14} lh={18} className="whitespace-nowrap text-[var(--aidc-ink)] hover:text-[var(--aidc-pink)]">
+              <X key={item.href} as="a" href={item.href} t={101} l={[1012, 1199, 1302][i]} fs={14} lh={18} className="whitespace-nowrap text-[var(--aidc-ink)] hover:text-[var(--aidc-pink)]">
                 {item.label}
               </X>
             ))}
