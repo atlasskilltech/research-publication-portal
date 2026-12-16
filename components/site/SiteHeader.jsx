@@ -32,13 +32,14 @@ export function LoginButton({ signedIn, size = "md", label, className = "" }) {
 /**
  * Public header: the logo only, for now (no Publications / Register / Login
  * buttons). Sign-in is at /login, which links to /register and /aidc/register.
- * Props are accepted (and ignored) so existing callers keep working.
+ * `wide` drops the centred max-width so the logo lines up with full-bleed
+ * pages (sign-in / register). Other props are accepted (and ignored).
  */
 // eslint-disable-next-line no-unused-vars
-export default function SiteHeader({ signedIn = false, active = null }) {
+export default function SiteHeader({ signedIn = false, active = null, wide = false }) {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-white/90 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+      <div className={`flex items-center justify-between gap-4 px-4 py-3 sm:px-6 ${wide ? "lg:px-10" : "mx-auto max-w-6xl"}`}>
         <Link href="/" aria-label="ATLAS Research — home"><BrandLogo /></Link>
       </div>
     </header>

@@ -22,9 +22,9 @@ export default async function AuthLayout({ children }) {
   // Common public header + footer (same as every public page).
   return (
     <div className="flex min-h-screen flex-col bg-white">
-      <SiteHeader />
-      <div className="flex-1">{children}</div>
-      <SiteFooter />
+      <SiteHeader wide />
+      <div className="flex flex-1 flex-col">{children}</div>
+      <SiteFooter wide />
     </div>
   );
 }

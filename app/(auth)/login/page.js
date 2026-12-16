@@ -31,9 +31,9 @@ export default async function LoginPage({ searchParams }) {
   const notice = Object.hasOwn(NOTICES, sp.notice) ? NOTICES[sp.notice] : null;
   const next = safeNextPath(sp.callbackUrl);
   return (
-    <div className="lg:grid lg:grid-cols-2">
+    <div className="flex-1 lg:grid lg:grid-cols-2">
       {/* ---- Hero (desktop) ---- */}
-      <aside className="relative hidden overflow-hidden border-r border-line p-10 lg:flex lg:flex-col lg:justify-center">
+      <aside className="relative hidden overflow-hidden border-r border-line px-10 py-10 lg:flex lg:flex-col lg:justify-center">
         <div className="orbit left-[-120px] top-[120px] h-[520px] w-[520px]" aria-hidden="true" />
         <div className="orbit left-[-40px] top-[260px] h-[360px] w-[360px]" aria-hidden="true" />
         <span className="absolute bottom-[-40px] left-[120px] h-40 w-40 rounded-full bg-[#c7d84a]/70 blur-[1px]" aria-hidden="true" />
@@ -58,9 +58,9 @@ export default async function LoginPage({ searchParams }) {
       </aside>
 
       {/* ---- Form ---- */}
-      <section className="flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-16">
+      <section className="flex flex-col justify-center px-6 py-10 sm:px-12 lg:items-end lg:px-10">
 
-        <div className="mx-auto w-full max-w-sm">
+        <div className="mx-auto w-full max-w-sm lg:mr-0">
           <p className="text-[11px] font-semibold uppercase tracking-widest text-accent">Sign in</p>
           <h2 className="mt-1 font-display text-3xl font-bold text-ink">Back to the desk.</h2>
           <p className="mt-1 text-sm text-muted">Sign in with your Google account.</p>
