@@ -10,8 +10,8 @@ const TABS = [
 
 /**
  * "08 Tracks. One shared question." Each track shows its number, title and
- * strapline; a track with detailed copy also shows the two tabs, which open
- * its panel (click the open tab again to close it).
+ * strapline, plus two tabs that open its panel (click the open tab again to
+ * close it). The areas list fills two columns, half the items in each.
  */
 export default function Tracks({ tracks }) {
   // { [trackNo]: "areas" | "questions" } for the open panels.
@@ -75,7 +75,10 @@ export default function Tracks({ tracks }) {
                 className="pt-4 text-[15px] leading-7 xl:ml-[calc(var(--u)*487)] xl:w-[calc(var(--u)*556)] xl:pt-0 xl:text-[length:calc(var(--u)*17)] xl:leading-[calc(var(--u)*29)]"
               >
                 {tab === "areas" ? (
-                  <ul className="grid list-disc gap-x-8 pl-5 text-[var(--aidc-purple)] sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-[repeat(7,auto)]">
+                  <ul
+                    className="grid list-disc gap-x-8 pl-5 text-[var(--aidc-purple)] sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-[repeat(var(--rows),auto)]"
+                    style={{ "--rows": Math.ceil(tr.areas.length / 2) }}
+                  >
                     {tr.areas.map((a) => (
                       <li key={a}>{a}</li>
                     ))}
