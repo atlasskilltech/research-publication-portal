@@ -44,7 +44,10 @@ function NavLinks({ onNavigate }) {
 
   // Research Promotion Policy — internal: faculty and administrators only
   // (not students, not external AIDC accounts). The page re-checks server-side.
-  if ((realRole === "faculty" || realRole === "administrator") && !items.some((i) => i.href === "/research-policy")) {
+  // Both the real role and the "viewing as" role must have access, so an admin
+  // viewing as Student or AIDC sees exactly what those accounts see.
+  const policyRoles = ["faculty", "administrator"];
+  if (policyRoles.includes(realRole) && policyRoles.includes(roleKey) && !items.some((i) => i.href === "/research-policy")) {
     items.push({ label: "Research Policy", href: "/research-policy", icon: "shield" });
   }
 
