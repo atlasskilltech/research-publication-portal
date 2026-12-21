@@ -30,6 +30,12 @@ function NavLinks({ onNavigate }) {
     items.push({ label: "Publications", href: "/publications/manage", icon: "papers" });
   }
 
+  // SPOC holders get their assigned papers (filter + bulk download). Admins
+  // already see every paper under Submissions.
+  if ((roles || []).includes("SPOC") && realRole !== "administrator" && !items.some((i) => i.href === "/spoc")) {
+    items.push({ label: "SPOC Papers", href: "/spoc", icon: "papers" });
+  }
+
   // The Program Chair gets "Final Approvals" whatever their base role
   // (the page and API re-check the role + allowlisted email server-side).
   if ((roles || []).includes("PROGRAM_CHAIR") && !items.some((i) => i.href === "/approvals")) {

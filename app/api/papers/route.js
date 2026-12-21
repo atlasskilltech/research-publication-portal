@@ -2,7 +2,8 @@
 //   POST — create a submission (metadata in MySQL + manuscript on the private
 //          server filesystem). Multipart form: title, abstract, keywords,
 //          school, authors (JSON), and the `manuscript` file.
-//   GET  — list submissions: a submitter sees their own; an admin sees all.
+//   GET  — list submissions: a submitter sees their own; an admin sees all;
+//          ?scope=spoc → only the papers the caller is assigned to as SPOC.
 //
 // Security: identity from the session (never the client); the manuscript file
 // is validated (size/signature/extension) before storage; the paper, authors,
@@ -24,19 +25,47 @@ import { refPrefix, refYear, nextPaperRef } from "@/lib/paperRef.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+/** Filter group for a paper: its reference prefix (AIDC, ISDI, …), else its school. */
+function paperGroup(p) {
+  const prefix = String(p.ref_id || "").split("-")[0].toUpperCase();
+  if (prefix) return prefix;
+  return p.school_code ? String(p.school_code).toUpperCase() : "GEN";
+}
+
+export async function GET(request) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
 
+  // ?scope=spoc — the papers this user is assigned to as SPOC (only those).
+  const scope = new URL(request.url).searchParams.get("scope");
+  const spocScope = scope === "spoc";
+  if (spocScope && !(me.roles || []).includes("SPOC")) {
+    return NextResponse.json({ error: "You do not have the SPOC role." }, { status: 403 });
+  }
+
   try {
-    const papers = me.isAdmin
-      ? await db.query(`SELECT id, ref_id, title, status, school_code, submitted_by, created_at FROM \`${T.papers}\` ORDER BY created_at DESC`)
-      : await db.query(
-        `SELECT id, ref_id, title, status, school_code, submitted_by, created_at FROM \`${T.papers}\` WHERE submitted_by = ? ORDER BY created_at DESC`,
+    const cols = "p.id, p.ref_id, p.title, p.status, p.school_code, p.submitted_by, p.created_at";
+    let papers;
+    if (spocScope) {
+      papers = await db.query(
+        `SELECT DISTINCT ${cols} FROM \`${T.papers}\` p
+           JOIN \`${T.paperAssignments}\` a ON a.paper_id = p.id AND a.assignee = ? AND a.role = 'SPOC'
+          WHERE p.submitted_by <> ?
+          ORDER BY p.created_at DESC`,
+        [me.id, me.id],
+      );
+    } else if (me.isAdmin) {
+      papers = await db.query(`SELECT ${cols} FROM \`${T.papers}\` p ORDER BY p.created_at DESC`);
+    } else {
+      papers = await db.query(
+        `SELECT ${cols} FROM \`${T.papers}\` p WHERE p.submitted_by = ? ORDER BY p.created_at DESC`,
         [me.id],
       ); // submitters: own only
+    }
 
-    // Corresponding author is visible to the owner and to admins (not reviewers).
+    // Corresponding author is visible to the owner and to admins (not to
+    // assigned users such as a SPOC or reviewer: double-blind).
+    const showAuthors = !spocScope;
     const ids = papers.map((p) => p.id);
     const corr = new Map();
     const counts = new Map();
@@ -55,8 +84,9 @@ export async function GET() {
       title: p.title,
       status: p.status,
       school: p.school_code || null,
+      group: paperGroup(p),
       createdAt: p.created_at,
-      correspondingAuthor: corr.get(p.id) || null,
+      correspondingAuthor: showAuthors ? corr.get(p.id) || null : null,
       authorCount: counts.get(p.id) || 0,
       mine: p.submitted_by === me.id,
     }));

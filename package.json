@@ -11,6 +11,7 @@
     "test:student-check": "node scripts/test-student-check.mjs",
     "test:admin-guards": "node scripts/test-admin-guards.mjs",
     "test:manuscript-files": "node scripts/test-manuscript-files.mjs",
+    "test:zip": "node scripts/test-zip.mjs",
     "test:review-logic": "node scripts/test-review-logic.mjs",
     "test:review-access": "node scripts/test-review-access.mjs",
     "test:revision-logic": "node scripts/test-revision-logic.mjs",
