@@ -11,7 +11,6 @@ changing `EMAIL_PROVIDER`; templates and notification events don't change.
 EMAIL_PROVIDER=sendgrid
 SENDGRID_API_KEY=<your SendGrid API key>   # never commit this
 EMAIL_ID=aidc@atlasuniversity.edu.in         # the sender; wins over EMAIL_FROM
-EMAIL_FROM_NAME=Research Publication Portal
 EMAIL_REPLY_TO=                              # optional
 ```
 
@@ -21,6 +20,9 @@ the command line wins over the file, so the live portal is not affected):
 ```bash
 EMAIL_ID=aidc@atlasuniversity.edu.in npm run email:check -- --to your.address@atlasuniversity.edu.in
 ```
+
+The sender name is always "Research Publication Portal" (`SENDER_NAME` in
+`lib/email/config.js`).
 
 Then restart so the new values are loaded:
 
