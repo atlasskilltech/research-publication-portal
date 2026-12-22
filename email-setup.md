@@ -10,9 +10,16 @@ changing `EMAIL_PROVIDER`; templates and notification events don't change.
 ```env
 EMAIL_PROVIDER=sendgrid
 SENDGRID_API_KEY=<your SendGrid API key>   # never commit this
-EMAIL_FROM=elizabeth.jerome@atlasuniversity.edu.in
-EMAIL_FROM_NAME=Elizabeth Jerome
+EMAIL_FROM=aidc@atlasuniversity.edu.in
+EMAIL_FROM_NAME=Research Publication Portal
 EMAIL_REPLY_TO=                              # optional
+```
+
+When changing the sender, try the new address BEFORE editing `.env` (a value on
+the command line wins over the file, so the live portal is not affected):
+
+```bash
+EMAIL_FROM=aidc@atlasuniversity.edu.in npm run email:check -- --to your.address@atlasuniversity.edu.in
 ```
 
 Then restart so the new values are loaded:
@@ -29,7 +36,7 @@ At startup the server logs one line: `email: configured {...}` or
 SendGrid refuses mail whose From address it hasn't verified. Do **one** of:
 
 - **Single Sender Verification:** SendGrid → Settings → Sender Authentication →
-  Verify a Single Sender → `elizabeth.jerome@atlasuniversity.edu.in`, then click
+  Verify a Single Sender → `aidc@atlasuniversity.edu.in`, then click
   the link SendGrid emails to that mailbox.
 - **Domain Authentication (recommended):** SendGrid → Settings → Sender
   Authentication → Authenticate Your Domain → `atlasuniversity.edu.in`. Add the
