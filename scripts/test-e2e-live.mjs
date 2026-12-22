@@ -149,6 +149,7 @@ async function run() {
   f.append("title", `${PREFIX} Live E2E paper`);
   f.append("abstract", "Automated end-to-end test submission. Safe to ignore.");
   f.append("keywords", `e2e, ${RUN}`);
+  f.append("school", "ISDI");
   f.append("authors", JSON.stringify([
     { fullName: authorNames[0], email: P.AUTHOR.email, affiliation: "Test Affiliation", isCorresponding: true },
     { fullName: authorNames[1], email: coEmail, affiliation: "Test Affiliation", isCorresponding: false },

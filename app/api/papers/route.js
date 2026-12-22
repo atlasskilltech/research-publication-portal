@@ -1,7 +1,8 @@
 // Paper submissions:
 //   POST — create a submission (metadata in MySQL + manuscript on the private
 //          server filesystem). Multipart form: title, abstract, keywords,
-//          school, authors (JSON), and the `manuscript` file.
+//          school (+ schoolName when an AIDC author picks "Other"),
+//          authors (JSON), and the `manuscript` file. All mandatory.
 //   GET  — list submissions: a submitter sees their own; an admin sees all;
 //          ?scope=spoc → only the papers the caller is assigned to as SPOC.
 //
@@ -124,8 +125,10 @@ export async function POST(request) {
       abstract: form.get("abstract"),
       keywords: form.get("keywords"),
       school: form.get("school"),
+      schoolName: form.get("schoolName"),
       authors,
-    });
+      // "Other" is for external AIDC authors (and an admin previewing that view).
+    }, { allowOther: me.baseType === "AUTHOR" || me.isAdmin });
   } catch (e) {
     if (e instanceof ValidationError) {
       return NextResponse.json({ error: e.message, issues: e.fields }, { status: 422 });
@@ -175,9 +178,9 @@ export async function POST(request) {
         year: refYear(new Date()),
       });
       await tx.exec(
-        `INSERT INTO \`${T.papers}\` (id, ref_id, title, abstract, keywords, school_code, status, submitted_by, current_round, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, 0, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
-        [paperId, refId, meta.title, meta.abstract || "", JSON.stringify(meta.keywords || []), meta.school, me.id],
+        `INSERT INTO \`${T.papers}\` (id, ref_id, title, abstract, keywords, school_code, school_name, status, submitted_by, current_round, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, 0, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))`,
+        [paperId, refId, meta.title, meta.abstract, JSON.stringify(meta.keywords), meta.school, meta.schoolName, me.id],
       );
       await tx.exec(
         `INSERT INTO \`${T.paperAuthors}\` (id, paper_id, full_name, email, affiliation, is_corresponding, author_order, created_at) VALUES ?`,

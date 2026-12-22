@@ -15,6 +15,7 @@ export default function Select({
   placeholder,
   className = "",
   containerClassName = "",
+  required = false,
   ...rest
 }) {
   const autoId = useId();
@@ -27,7 +28,7 @@ export default function Select({
     <div className={cn("flex flex-col gap-1.5", containerClassName)}>
       {label && (
         <label htmlFor={selectId} className="text-xs font-semibold uppercase tracking-wide text-muted">
-          {label}
+          {label} {required && <span className="text-accent">*</span>}
         </label>
       )}
       <div className="relative">

@@ -87,6 +87,8 @@ export async function GET(_request, { params }) {
     return NextResponse.json({
       paper: {
         ...base,
+        // A typed school name can identify the author → owner/admin only.
+        schoolName: paper.school_name || null,
         authors: (authors || []).map((a) => ({
           fullName: a.full_name, email: a.email, affiliation: a.affiliation,
           isCorresponding: a.is_corresponding, order: a.author_order,

@@ -4,14 +4,14 @@ import { cn } from "@/lib/cn";
 /**
  * Textarea — labelled multi-line input.
  */
-export default function Textarea({ label, hint, error, id, className = "", containerClassName = "", rows = 3, ...rest }) {
+export default function Textarea({ label, hint, error, id, className = "", containerClassName = "", rows = 3, required = false, ...rest }) {
   const autoId = useId();
   const taId = id || autoId;
   return (
     <div className={cn("flex flex-col gap-1.5", containerClassName)}>
       {label && (
         <label htmlFor={taId} className="text-xs font-semibold uppercase tracking-wide text-muted">
-          {label}
+          {label} {required && <span className="text-accent">*</span>}
         </label>
       )}
       <textarea
@@ -19,9 +19,9 @@ export default function Textarea({ label, hint, error, id, className = "", conta
         rows={rows}
         aria-invalid={error ? true : undefined}
         className={cn(
-          "w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60",
+          "w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/60",
           "transition-colors focus:border-brand-light",
-          error && "border-danger",
+          error ? "border-danger" : "border-line",
           className,
         )}
         {...rest}

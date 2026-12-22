@@ -50,13 +50,16 @@ function makePdf(label) {
   out += `trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`;
   return Buffer.from(out);
 }
-function paperForm(title, email) {
+function paperForm(title, email, over = {}) {
   const f = new FormData();
   f.append("manuscript", new Blob([makePdf(title)], { type: "application/pdf" }), "manuscript.pdf");
   f.append("title", title);
   f.append("abstract", "Automated Author test submission. Safe to ignore.");
   f.append("keywords", "aidc, test");
   f.append("authors", JSON.stringify([{ fullName: "IT Author", email, affiliation: "Example Institute of Design", isCorresponding: true }]));
+  f.append("school", "OTHER");
+  f.append("schoolName", "Example Institute of Design");
+  for (const [k, v] of Object.entries(over)) f.set(k, v);
   return f;
 }
 
@@ -284,6 +287,16 @@ async function main() {
   check("Author lists own papers only", list.status === 200 && JSON.stringify(list.data).includes(pidA) && !JSON.stringify(list.data).includes(pidB), `${list.status} ${Array.isArray(listed) ? listed.length : ""}`);
   const own = await A.br.api(`/api/papers/${pidA}`);
   check("Author views own paper → 200", own.status === 200);
+  check("\"Other\" school: typed name stored, no school code, AIDC reference", own.data?.paper?.schoolName === "Example Institute of Design" && own.data.paper.school === null && /^AIDC-/.test(own.data.paper.refId || ""));
+  for (const [k, over, key] of [
+    ["abstract", { abstract: " " }, "abstract"], ["keywords", { keywords: " , " }, "keywords"], ["school", { school: "" }, "school"],
+    ["typed school name", { schoolName: "" }, "schoolName"],
+    ["author email", { authors: JSON.stringify([{ fullName: "IT Author", email: "", affiliation: "X", isCorresponding: true }]) }, "authors.0.email"],
+    ["author affiliation", { authors: JSON.stringify([{ fullName: "IT Author", email: A.email, affiliation: "", isCorresponding: true }]) }, "authors.0.affiliation"],
+  ]) {
+    const r = await A.br.api("/api/papers", { method: "POST", body: paperForm("IT incomplete", A.email, over) });
+    check(`missing ${k} → 422`, r.status === 422 && !!r.data?.issues?.[key], `${r.status}`);
+  }
   const ownMs = await A.br.req(`/api/papers/${pidA}/manuscript`);
   check("Author downloads own manuscript → 200", ownMs.status === 200);
   const other = await A.br.api(`/api/papers/${pidB}`);

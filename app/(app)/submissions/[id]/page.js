@@ -17,6 +17,7 @@ import AuthorDecisions from "@/components/decisions/AuthorDecisions";
 import { ACTION_LABEL as SHARED_ACTION_LABEL } from "@/lib/dashboardLogic";
 import { RevisionStatusBadge, TYPE_LABEL } from "@/components/revisions/RevisionStatusBadge";
 import RefId from "@/components/ui/RefId";
+import { SCHOOLS } from "@/lib/constants";
 
 const ROLE_OPTS = [
   { value: "SPOC", label: "SPOC" },
@@ -77,7 +78,13 @@ export default function SubmissionDetailPage() {
             )}
           </Card>
 
-          {/* Authors — privileged only (double-blind) */}
+          {/* School + authors — privileged only (double-blind) */}
+          {privileged && (paper.schoolName || paper.school) && (
+            <Card className="p-5">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">School</h2>
+              <p className="mt-2 break-words text-sm text-ink">{paper.schoolName || (SCHOOLS[paper.school] ? `${paper.school} · ${SCHOOLS[paper.school].name}` : paper.school)}</p>
+            </Card>
+          )}
           {privileged ? (
             <Card className="p-5">
               <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Authors</h2>
