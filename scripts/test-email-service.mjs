@@ -279,6 +279,7 @@ console.log("\nProvider configuration (lib/email/config.js):");
   check("…and resolves to a valid 'Name <addr>' sender", resolveSender(sg).ok && resolveSender(sg).from === "Test Sender <sender@example.edu>");
   check("EMAIL_PROVIDER is case/space-insensitive", resolveEmailConfig({ ...SG, EMAIL_PROVIDER: "  SendGrid " }).provider === "sendgrid");
   check("sendgrid without key → config error naming SENDGRID_API_KEY (no crash)", /SENDGRID_API_KEY is not set/.test(resolveSender(resolveEmailConfig({ ...SG, SENDGRID_API_KEY: "" })).error));
+  check("sendgrid: EMAIL_ID is the sender, over EMAIL_FROM or without it", resolveEmailConfig({ ...SG, EMAIL_ID: "mailbox@example.edu" }).from === "mailbox@example.edu" && resolveEmailConfig({ ...SG, EMAIL_FROM: "", EMAIL_ID: "mailbox@example.edu" }).from === "mailbox@example.edu");
   check("sendgrid without EMAIL_FROM → config error", /EMAIL_FROM/.test(resolveSender(resolveEmailConfig({ ...SG, EMAIL_FROM: "" })).error));
   check("explicit sendgrid wins over SMTP credentials", resolveEmailConfig({ ...SG, EMAIL_ID: "a@b.c", EMAIL_APP_PASSWORD: "x" }).provider === "sendgrid");
   check("explicit smtp / resend still selectable", resolveEmailConfig({ EMAIL_PROVIDER: "smtp", EMAIL_ID: "a@b.co", EMAIL_APP_PASSWORD: "abcd efgh" }).smtp.pass === "abcdefgh" && resolveEmailConfig({ EMAIL_PROVIDER: "resend", RESEND_API_KEY: "re_x" }).provider === "resend");

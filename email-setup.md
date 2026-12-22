@@ -10,7 +10,7 @@ changing `EMAIL_PROVIDER`; templates and notification events don't change.
 ```env
 EMAIL_PROVIDER=sendgrid
 SENDGRID_API_KEY=<your SendGrid API key>   # never commit this
-EMAIL_FROM=aidc@atlasuniversity.edu.in
+EMAIL_ID=aidc@atlasuniversity.edu.in         # the sender; wins over EMAIL_FROM
 EMAIL_FROM_NAME=Research Publication Portal
 EMAIL_REPLY_TO=                              # optional
 ```
@@ -19,7 +19,7 @@ When changing the sender, try the new address BEFORE editing `.env` (a value on
 the command line wins over the file, so the live portal is not affected):
 
 ```bash
-EMAIL_FROM=aidc@atlasuniversity.edu.in npm run email:check -- --to your.address@atlasuniversity.edu.in
+EMAIL_ID=aidc@atlasuniversity.edu.in npm run email:check -- --to your.address@atlasuniversity.edu.in
 ```
 
 Then restart so the new values are loaded:
